@@ -159,23 +159,29 @@ object Cistercian {
 
     private val AAD = byteArrayOf(1)
 
-    fun encodeMessage(pass: String, text: String): List<Int> {
+        fun encodeMessage(pass: String, text: String): List<Int> {
         val t = text.toByteArray(Charsets.UTF_8)
         require(t.size <= 65535) { "Message too long" }
-        val len = 2 + t.size
-        val p = ByteArray(len + (PAD - len % PAD) % PAD)
-        p[0] = (t.size shr 8).toByte()
-        p[1] = t.size.toByte()
-        System.arraycopy(t, 0, p, 2, t.size)
-        val fill = ByteArray(p.size - len).also { rng.nextBytes(it) }
-        System.arraycopy(fill, 0, p, len, fill.size)
         val salt = ByteArray(16).also { rng.nextBytes(it) }
-        val nonce = ByteArray(12).also { rng.nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key(pass, salt), "AES"), GCMParameterSpec(128, nonce))
-        cipher.updateAAD(AAD)
-        return toSymbols(byteArrayOf(1) + salt + nonce + cipher.doFinal(p))
-    }
+        val k = key(pass, salt)
+        val len = 2 + t.size
+        val base = len + (PAD - len % PAD) % PAD
+        for (extra in 0 until 200) {
+            val p = ByteArray(base + extra)
+            p[0] = (t.size shr 8).toByte()
+            p[1] = t.size.toByte()
+            System.arraycopy(t, 0, p, 2, t.size)
+            val fill = ByteArray(p.size - len).also { rng.nextBytes(it) }
+            System.arraycopy(fill, 0, p, len, fill.size)
+            val nonce = ByteArray(12).also { rng.nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
+            cipher.updateAAD(AAD)
+            val syms = toSymbols(byteArrayOf(1) + salt + nonce + cipher.doFinal(p))
+            if (syms.size % COLS == 0) return syms
+        }
+        throw IllegalStateException("Could not align padding to the grid")
+        }
 
     fun decodeMessage(symbols: List<Int>, pass: String): String {
         val keys = HashMap<List<Byte>, ByteArray>()
