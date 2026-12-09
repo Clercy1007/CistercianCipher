@@ -13,12 +13,27 @@ import javax.crypto.spec.SecretKeySpec
 
 object Cistercian {
     const val COLS = 10
+    const val ROWS = 10
+    const val PER_PAGE = COLS * ROWS
     const val CW = 100
     const val CH = 140
     const val M = 30
     private const val PAD = 64
     private val BP = BigInteger.valueOf(ReedSolomon.P.toLong())
     private val rng = SecureRandom()
+
+    // Fill order within one 10x10 page: for each k, column k downward (rows k..9),
+    // then row k rightward (columns k+1..9).
+    private val ORDER: IntArray = IntArray(PER_PAGE).also { o ->
+        var n = 0
+        for (k in 0 until COLS) {
+            for (r in k until ROWS) o[n++] = r * COLS + k
+            for (c in k + 1 until COLS) o[n++] = k * COLS + c
+        }
+    }
+    private val INV: IntArray = IntArray(PER_PAGE).also { inv ->
+        for (i in 0 until PER_PAGE) inv[ORDER[i]] = i
+    }
 
     // 0 top, 1 bottom, 2 diag (50,10)-(90,50), 3 diag (50,50)-(90,10), 4 right
     private val SEGS = arrayOf(
@@ -66,13 +81,18 @@ object Cistercian {
     }
 
     fun render(symbols: List<Int>): Bitmap {
-        val rows = (symbols.size + COLS - 1) / COLS
-        val bmp = Bitmap.createBitmap(COLS * CW + 2 * M, rows * CH + 2 * M, Bitmap.Config.ARGB_8888)
+        val pages = (symbols.size + PER_PAGE - 1) / PER_PAGE
+        val totalRows = pages * ROWS
+        val bmp = Bitmap.createBitmap(COLS * CW + 2 * M, totalRows * CH + 2 * M, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
         for ((i, s) in symbols.withIndex()) {
+            val page = i / PER_PAGE
+            val idx = ORDER[i % PER_PAGE]
+            val row = page * ROWS + idx / COLS
+            val col = idx % COLS
             c.save()
-            c.translate((M + (i % COLS) * CW).toFloat(), (M + (i / COLS) * CH).toFloat())
+            c.translate((M + col * CW).toFloat(), (M + row * CH).toFloat())
             drawCell(c, s)
             c.restore()
         }
@@ -110,25 +130,32 @@ object Cistercian {
             return n >= 8
         }
 
-        val rows = (h - 2 * M) / CH
-        val out = ArrayList<Int>()
-        for (i in 0 until rows * COLS) {
-            val ox = M + (i % COLS) * CW
-            val oy = M + (i / COLS) * CH
-            var num = 0
-            for (q in QUADS) {
-                var mask = 0
-                for (s in 0 until 5) {
-                    val g = SEGS[s]
-                    if (along(ox + mx(g[0], q.fx), oy + my(g[1], q.fy), ox + mx(g[2], q.fx), oy + my(g[3], q.fy)))
-                        mask = mask or (1 shl s)
+        val totalRows = (h - 2 * M) / CH
+        val pages = totalRows / ROWS
+        require(pages >= 1) { "Image is too small" }
+        val out = IntArray(pages * PER_PAGE)
+        for (row in 0 until pages * ROWS) {
+            for (col in 0 until COLS) {
+                val ox = M + col * CW
+                val oy = M + row * CH
+                var num = 0
+                for (q in QUADS) {
+                    var mask = 0
+                    for (s in 0 until 5) {
+                        val g = SEGS[s]
+                        if (along(ox + mx(g[0], q.fx), oy + my(g[1], q.fy), ox + mx(g[2], q.fx), oy + my(g[3], q.fy)))
+                            mask = mask or (1 shl s)
+                    }
+                    num += DIGIT_OF_MASK[mask] * q.place
                 }
-                num += DIGIT_OF_MASK[mask] * q.place
+                val page = row / ROWS
+                val idx = (row % ROWS) * COLS + col
+                out[page * PER_PAGE + INV[idx]] = num
             }
-            out.add(num)
         }
-        while (out.isNotEmpty() && out.last() == 0) out.removeAt(out.size - 1)
-        return out
+        val list = out.toMutableList()
+        while (list.isNotEmpty() && list.last() == 0) list.removeAt(list.size - 1)
+        return list
     }
 
     // ---------- symbols <-> bytes ----------
@@ -159,14 +186,14 @@ object Cistercian {
 
     private val AAD = byteArrayOf(1)
 
-        fun encodeMessage(pass: String, text: String): List<Int> {
+    fun encodeMessage(pass: String, text: String): List<Int> {
         val t = text.toByteArray(Charsets.UTF_8)
         require(t.size <= 65535) { "Message too long" }
         val salt = ByteArray(16).also { rng.nextBytes(it) }
         val k = key(pass, salt)
         val len = 2 + t.size
         val base = len + (PAD - len % PAD) % PAD
-        for (extra in 0 until 200) {
+        for (extra in 0 until 600) {
             val p = ByteArray(base + extra)
             p[0] = (t.size shr 8).toByte()
             p[1] = t.size.toByte()
@@ -178,10 +205,10 @@ object Cistercian {
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
             cipher.updateAAD(AAD)
             val syms = toSymbols(byteArrayOf(1) + salt + nonce + cipher.doFinal(p))
-            if (syms.size % COLS == 0) return syms
+            if (syms.size % PER_PAGE == 0) return syms
         }
         throw IllegalStateException("Could not align padding to the grid")
-        }
+    }
 
     fun decodeMessage(symbols: List<Int>, pass: String): String {
         val keys = HashMap<List<Byte>, ByteArray>()
