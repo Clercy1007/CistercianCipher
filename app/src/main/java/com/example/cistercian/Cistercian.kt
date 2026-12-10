@@ -16,6 +16,12 @@ import javax.crypto.spec.SecretKeySpec
 
 class NeedCardException : Exception("This message needs its key card. Load it in the Tools tab first.")
 
+/** One physical chunk: position (1-based), total chunks, number of shares, and its 100 symbols. */
+class Chunk(val index: Int, val total: Int, val shares: Int, val symbols: IntArray)
+
+/** All chunks put back in order. shares > 1 means the symbols are n-of-n secret shares. */
+class Assembled(val symbols: List<Int>, val shares: Int)
+
 object Cistercian {
     const val COLS = 10
     const val ROWS = 10
@@ -23,10 +29,19 @@ object Cistercian {
     const val CW = 100
     const val CH = 140
     const val M = 30
+    /** Chunk image: margin + 1 header row + 10 grid rows + margin. */
+    const val PAGE_W = COLS * CW + 2 * M
+    const val PAGE_H = 2 * M + (ROWS + 1) * CH
+    private const val HDR_CELLS = 7
     private const val PAD = 64
     private const val ULT_PAD = 512
     private val BP = BigInteger.valueOf(ReedSolomon.P.toLong())
     private val rng = SecureRandom()
+
+    /** Header: [index-1, total-1, shares-1] + 4 parity symbols (fixes any 2 misread header cells). */
+    private val HDR3 = RsCodec(4, 3)
+    /** Older header without the share count (kept so earlier chunk images still read). */
+    private val HDR2 = RsCodec(4, 2)
 
     // Fill order within one 10x10 page: for each k, column k downward (rows k..9),
     // then row k rightward (columns k+1..9).
@@ -71,6 +86,11 @@ object Cistercian {
         strokeCap = Paint.Cap.BUTT
         isAntiAlias = true
     }
+    private val fillPaint = Paint().apply {
+        color = Color.BLACK
+        style = Paint.Style.FILL
+        isAntiAlias = false
+    }
 
     private fun drawCell(c: Canvas, n: Int) {
         c.drawLine(50f, 10f, 50f, 130f, paint)
@@ -86,58 +106,51 @@ object Cistercian {
         }
     }
 
-    /** Corner brackets in the margin: reserved for future camera scanning (alignment / deskew). */
-    private fun drawMarks(c: Canvas, w: Int, h: Int) {
-        val s = 20f
-        val o = 8f
-        val ww = w.toFloat()
-        val hh = h.toFloat()
-        c.drawLine(o, o, o + s, o, paint); c.drawLine(o, o, o, o + s, paint)
-        c.drawLine(ww - o, o, ww - o - s, o, paint); c.drawLine(ww - o, o, ww - o, o + s, paint)
-        c.drawLine(o, hh - o, o + s, hh - o, paint); c.drawLine(o, hh - o, o, hh - o - s, paint)
-        c.drawLine(ww - o, hh - o, ww - o - s, hh - o, paint); c.drawLine(ww - o, hh - o, ww - o, hh - o - s, paint)
+    private fun drawAt(c: Canvas, col: Int, row: Int, sym: Int) {
+        c.save()
+        c.translate((M + col * CW).toFloat(), (M + row * CH).toFloat())
+        drawCell(c, sym)
+        c.restore()
     }
 
-    fun render(symbols: List<Int>): Bitmap {
-        val pages = (symbols.size + PER_PAGE - 1) / PER_PAGE
-        val totalRows = pages * ROWS
-        val w = COLS * CW + 2 * M
-        val h = totalRows * CH + 2 * M
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
-        drawMarks(c, w, h)
-        for ((i, s) in symbols.withIndex()) {
-            val page = i / PER_PAGE
-            val idx = ORDER[i % PER_PAGE]
-            val row = page * ROWS + idx / COLS
-            val col = idx % COLS
-            c.save()
-            c.translate((M + col * CW).toFloat(), (M + row * CH).toFloat())
-            drawCell(c, s)
-            c.restore()
+    /**
+     * Thick corner brackets (arms 22 px long, 8 px thick) in the margin. Scan.kt finds their centres
+     * to straighten photos; the centre of each bracket sits 12.2778 px from both nearest page edges.
+     */
+    private fun drawMarks(c: Canvas, w: Int, h: Int) {
+        val ww = w.toFloat()
+        val hh = h.toFloat()
+        c.drawRect(4f, 4f, 26f, 12f, fillPaint); c.drawRect(4f, 4f, 12f, 26f, fillPaint)
+        c.drawRect(ww - 26f, 4f, ww - 4f, 12f, fillPaint); c.drawRect(ww - 12f, 4f, ww - 4f, 26f, fillPaint)
+        c.drawRect(4f, hh - 12f, 26f, hh - 4f, fillPaint); c.drawRect(4f, hh - 26f, 12f, hh - 4f, fillPaint)
+        c.drawRect(ww - 26f, hh - 12f, ww - 4f, hh - 4f, fillPaint); c.drawRect(ww - 12f, hh - 26f, ww - 4f, hh - 4f, fillPaint)
+    }
+
+    /**
+     * One image per chunk of 100 symbols. Each chunk has corner brackets and a header row
+     * whose first three cells show chunk number, total chunks and share count as Cistercian numerals.
+     */
+    fun renderChunks(symbols: List<Int>, shares: Int = 1): List<Bitmap> {
+        val total = maxOf(1, (symbols.size + PER_PAGE - 1) / PER_PAGE)
+        return (0 until total).map { p ->
+            val bmp = Bitmap.createBitmap(PAGE_W, PAGE_H, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(Color.WHITE)
+            drawMarks(c, PAGE_W, PAGE_H)
+            val hdr = HDR3.protect(intArrayOf(p, total - 1, shares - 1))
+            for (k in hdr.indices) drawAt(c, k, 0, hdr[k] + 1)
+            for (i in 0 until PER_PAGE) {
+                val gi = p * PER_PAGE + i
+                if (gi >= symbols.size) break
+                val idx = ORDER[i]
+                drawAt(c, idx % COLS, 1 + idx / COLS, symbols[gi])
+            }
+            bmp
         }
-        return bmp
     }
 
     // ---------- reading ----------
-    fun readSymbols(bmp: Bitmap): List<Int> {
-        require(bmp.width == COLS * CW + 2 * M) {
-            "Image width must be ${COLS * CW + 2 * M}px (use the original PNG)"
-        }
-        val w = bmp.width
-        val h = bmp.height
-        val px = IntArray(w * h)
-        bmp.getPixels(px, 0, w, 0, 0, w, h)
-        val ink = BooleanArray(w * h) {
-            val p = px[it]
-            val a = p ushr 24
-            val r = (((p shr 16) and 255) * a + 255 * (255 - a)) / 255
-            val g = (((p shr 8) and 255) * a + 255 * (255 - a)) / 255
-            val b = ((p and 255) * a + 255 * (255 - a)) / 255
-            (299 * r + 587 * g + 114 * b) / 1000 < 128
-        }
-
+    private class Ink(val ink: BooleanArray, val w: Int, val h: Int) {
         fun hit(x: Int, y: Int): Boolean {
             for (yy in maxOf(y - 2, 0)..minOf(y + 2, h - 1))
                 for (xx in maxOf(x - 2, 0)..minOf(x + 2, w - 1))
@@ -151,36 +164,113 @@ object Cistercian {
             return n >= 8
         }
 
-        val totalRows = (h - 2 * M) / CH
-        val pages = totalRows / ROWS
-        require(pages >= 1) { "Image is too small" }
-        val out = IntArray(pages * PER_PAGE)
-        for (row in 0 until pages * ROWS) {
-            for (col in 0 until COLS) {
-                val ox = M + col * CW
-                val oy = M + row * CH
-                var num = 0
-                for (q in QUADS) {
-                    var mask = 0
-                    for (s in 0 until 5) {
-                        val g = SEGS[s]
-                        if (along(ox + mx(g[0], q.fx), oy + my(g[1], q.fy), ox + mx(g[2], q.fx), oy + my(g[3], q.fy)))
-                            mask = mask or (1 shl s)
-                    }
-                    num += DIGIT_OF_MASK[mask] * q.place
+        fun cell(ox: Int, oy: Int): Int {
+            var num = 0
+            for (q in QUADS) {
+                var mask = 0
+                for (s in 0 until 5) {
+                    val g = SEGS[s]
+                    if (along(ox + mx(g[0], q.fx), oy + my(g[1], q.fy), ox + mx(g[2], q.fx), oy + my(g[3], q.fy)))
+                        mask = mask or (1 shl s)
                 }
-                val page = row / ROWS
-                val idx = (row % ROWS) * COLS + col
-                out[page * PER_PAGE + INV[idx]] = num
+                num += DIGIT_OF_MASK[mask] * q.place
             }
+            return num
         }
-        val list = out.toMutableList()
-        while (list.isNotEmpty() && list.last() == 0) list.removeAt(list.size - 1)
-        return list
     }
 
+    private fun inkOf(bmp: Bitmap): Ink {
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val ink = BooleanArray(w * h) {
+            val p = px[it]
+            val a = p ushr 24
+            val r = (((p shr 16) and 255) * a + 255 * (255 - a)) / 255
+            val g = (((p shr 8) and 255) * a + 255 * (255 - a)) / 255
+            val b = ((p and 255) * a + 255 * (255 - a)) / 255
+            (299 * r + 587 * g + 114 * b) / 1000 < 128
+        }
+        return Ink(ink, w, h)
+    }
+
+    /** Returns [index, total, shares] or throws. Blank header cells are never valid (rejects empty pages). */
+    private fun readHeader(ink: Ink, oy0: Int): IntArray {
+        val raw = IntArray(HDR_CELLS) { ink.cell(M + it * CW, oy0 + M) }
+
+        fun attempt(cells: Int, rs: RsCodec): IntArray? {
+            if ((0 until cells).count { raw[it] == 0 } > 2) return null
+            val v = try {
+                rs.recover(IntArray(cells) { (raw[it] - 1).coerceIn(0, ReedSolomon.P - 1) })
+            } catch (e: Exception) {
+                return null
+            }
+            val idx = v[0] + 1
+            val total = v[1] + 1
+            val shares = if (v.size > 2) v[2] + 1 else 1
+            if (idx !in 1..total || shares < 1 || total % shares != 0) return null
+            return intArrayOf(idx, total, shares)
+        }
+
+        return attempt(HDR_CELLS, HDR3) ?: attempt(HDR_CELLS - 1, HDR2)
+            ?: throw IllegalArgumentException("Could not read a chunk header. Is the image complete and clear?")
+    }
+
+    /** Reads every chunk found in one image (a single chunk, or several stacked vertically). */
+    fun readChunks(bmp: Bitmap): List<Chunk> {
+        require(bmp.width == PAGE_W) { "Image width must be ${PAGE_W}px (use the original, unscaled PNG)" }
+        val ink = inkOf(bmp)
+        val h = bmp.height
+        if (h % PAGE_H == 0 && h > 0) {
+            return (0 until h / PAGE_H).map { j ->
+                val oy0 = j * PAGE_H
+                val hd = readHeader(ink, oy0)
+                val syms = IntArray(PER_PAGE)
+                for (r in 0 until ROWS) for (c in 0 until COLS)
+                    syms[INV[r * COLS + c]] = ink.cell(M + c * CW, oy0 + M + (1 + r) * CH)
+                Chunk(hd[0], hd[1], hd[2], syms)
+            }
+        }
+        // Oldest layout (no headers): grids stacked with one shared margin.
+        if (h > 2 * M && (h - 2 * M) % (ROWS * CH) == 0) {
+            val pages = (h - 2 * M) / (ROWS * CH)
+            val out = IntArray(pages * PER_PAGE)
+            for (row in 0 until pages * ROWS) for (col in 0 until COLS) {
+                val page = row / ROWS
+                out[page * PER_PAGE + INV[(row % ROWS) * COLS + col]] = ink.cell(M + col * CW, M + row * CH)
+            }
+            val list = out.toMutableList()
+            while (list.isNotEmpty() && list.last() == 0) list.removeAt(list.size - 1)
+            return listOf(Chunk(1, 1, 1, list.toIntArray()))
+        }
+        throw IllegalArgumentException("Unrecognised image size. Use the original PNG files or a clear photo of a whole chunk.")
+    }
+
+    /** Puts chunks in order (any scan order works) and requires every chunk to be present. */
+    fun assemble(chunks: List<Chunk>): Assembled {
+        require(chunks.isNotEmpty()) { "No images selected" }
+        val total = chunks[0].total
+        val shares = chunks[0].shares
+        require(chunks.all { it.total == total && it.shares == shares }) {
+            "These images belong to different messages (chunk totals differ)"
+        }
+        val byIdx = HashMap<Int, Chunk>()
+        for (c in chunks) byIdx.putIfAbsent(c.index, c)
+        val missing = (1..total).filter { it !in byIdx }
+        require(missing.isEmpty()) {
+            "Missing chunk(s) ${missing.joinToString(", ")} of $total. Add the remaining images."
+        }
+        val out = ArrayList<Int>()
+        for (i in 1..total) out.addAll(byIdx[i]!!.symbols.toList())
+        if (shares == 1) while (out.isNotEmpty() && out.last() == 0) out.removeAt(out.size - 1)
+        return Assembled(out, shares)
+    }
+
+    fun readSymbols(bmp: Bitmap): List<Int> = assemble(readChunks(bmp)).symbols
+
     // ---------- symbols <-> bytes ----------
-    private fun toSymbols(blob: ByteArray, rs: RsCodec): List<Int> {
+    private fun digitsOf(blob: ByteArray): IntArray {
         var n = BigInteger(1, blob)
         val d = ArrayList<Int>()
         while (n.signum() > 0) {
@@ -189,8 +279,11 @@ object Cistercian {
             n = qr[0]
         }
         d.reverse()
-        return rs.protect(d.toIntArray()).map { it + 1 }
+        return d.toIntArray()
     }
+
+    private fun toSymbols(blob: ByteArray, rs: RsCodec): List<Int> =
+        rs.protect(digitsOf(blob)).map { it + 1 }
 
     private fun fromSymbols(syms: List<Int>, rs: RsCodec): ByteArray {
         val v = rs.recover(IntArray(syms.size) { (syms[it] - 1).coerceIn(0, ReedSolomon.P - 1) })
@@ -201,6 +294,36 @@ object Cistercian {
         return b.copyOfRange(1, b.size)
     }
 
+    // ---------- n-of-n secret sharing (each share alone is uniformly random) ----------
+    /** Splits the encrypted digits into [shares] additive shares mod 9973; all are needed to rebuild. */
+    private fun makeShares(syms: List<Int>, shares: Int, rs: RsCodec): List<Int> {
+        if (shares <= 1) return syms
+        val digits = rs.recover(IntArray(syms.size) { syms[it] - 1 })
+        val last = digits.copyOf()
+        val parts = ArrayList<IntArray>()
+        for (s in 0 until shares - 1) {
+            val r = IntArray(digits.size) { rng.nextInt(ReedSolomon.P) }
+            for (i in last.indices) last[i] = Math.floorMod(last[i] - r[i], ReedSolomon.P)
+            parts.add(r)
+        }
+        parts.add(last)
+        return parts.flatMap { part -> rs.protect(part).map { it + 1 } }
+    }
+
+    private fun unshare(syms: List<Int>, shares: Int, rs: RsCodec): List<Int> {
+        if (shares <= 1) return syms
+        require(syms.size % shares == 0) { "Damaged chunk set" }
+        val per = syms.size / shares
+        var acc = IntArray(0)
+        for (s in 0 until shares) {
+            val part = rs.recover(IntArray(per) { (syms[s * per + it] - 1).coerceIn(0, ReedSolomon.P - 1) })
+            if (s == 0) acc = IntArray(part.size)
+            require(part.size == acc.size) { "Damaged chunk set" }
+            for (i in part.indices) acc[i] = (acc[i] + part[i]) % ReedSolomon.P
+        }
+        return rs.protect(acc).map { it + 1 }
+    }
+
     private fun hmac(key: ByteArray, data: ByteArray): ByteArray {
         val m = Mac.getInstance("HmacSHA256")
         m.init(SecretKeySpec(key, "HmacSHA256"))
@@ -208,14 +331,14 @@ object Cistercian {
     }
 
     // =====================================================================
-    // SECURE mode: words/bytes -> packed -> AES-256-GCM (scrypt key) -> base 9973 -> RS(16) -> full pages
+    // SECURE mode: words/bytes -> packed -> AES-256-GCM (scrypt key) -> base 9973 -> RS(16) -> full chunks
     // =====================================================================
     private fun key(pass: String, salt: ByteArray): ByteArray =
         SCrypt.generate(pass.toByteArray(Charsets.UTF_8), salt, 1 shl 17, 8, 1, 32)
 
     private val AAD = byteArrayOf(1)
 
-    fun encodeMessage(pass: String, text: String): List<Int> {
+    fun encodeMessage(pass: String, text: String, shares: Int = 1): List<Int> {
         val t = WordCodec.pack(WordCodec.tokenize(text))
         require(t.size <= 65535) { "Message too long" }
         val salt = ByteArray(16).also { rng.nextBytes(it) }
@@ -234,12 +357,13 @@ object Cistercian {
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
             cipher.updateAAD(AAD)
             val syms = toSymbols(byteArrayOf(1) + salt + nonce + cipher.doFinal(p), ReedSolomon.STD)
-            if (syms.size % PER_PAGE == 0) return syms
+            if (syms.size % PER_PAGE == 0) return makeShares(syms, shares, ReedSolomon.STD)
         }
         throw IllegalStateException("Could not align padding to the grid")
     }
 
-    fun decodeMessage(symbols: List<Int>, pass: String): String {
+    fun decodeMessage(a: Assembled, pass: String): String {
+        val symbols = unshare(a.symbols, a.shares, ReedSolomon.STD)
         val keys = HashMap<List<Byte>, ByteArray>()
         for (extra in 0..9) {
             try {
@@ -263,7 +387,7 @@ object Cistercian {
 
     // =====================================================================
     // ULTIMATE mode: Argon2id (128 MiB, 3 passes) + optional key card via HKDF,
-    // AES-256-GCM, 512-byte padding buckets, RS(32), full pages.
+    // AES-256-GCM, 512-byte padding buckets, RS(32), full chunks.
     // Header (authenticated as AAD): [version=2][flags: 1 = key card required]
     // =====================================================================
     private fun argon2id(pass: String, salt: ByteArray): ByteArray {
@@ -287,7 +411,7 @@ object Cistercian {
         return hmac(prk, "cistercian-ultimate-v1 aes-256-gcm".toByteArray(Charsets.UTF_8) + byteArrayOf(1))
     }
 
-    fun encodeUltimate(pass: String, text: String, card: ByteArray?): List<Int> {
+    fun encodeUltimate(pass: String, text: String, card: ByteArray?, shares: Int = 1): List<Int> {
         val t = WordCodec.pack(WordCodec.tokenize(text))
         require(t.size <= 65535) { "Message too long" }
         val salt = ByteArray(16).also { rng.nextBytes(it) }
@@ -307,12 +431,13 @@ object Cistercian {
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
             cipher.updateAAD(header)
             val syms = toSymbols(byteArrayOf(1) + header + salt + nonce + cipher.doFinal(p), ReedSolomon.STRONG)
-            if (syms.size % PER_PAGE == 0) return syms
+            if (syms.size % PER_PAGE == 0) return makeShares(syms, shares, ReedSolomon.STRONG)
         }
         throw IllegalStateException("Could not align padding to the grid")
     }
 
-    fun decodeUltimate(symbols: List<Int>, pass: String, card: ByteArray?): String {
+    fun decodeUltimate(a: Assembled, pass: String, card: ByteArray?): String {
+        val symbols = unshare(a.symbols, a.shares, ReedSolomon.STRONG)
         val keys = HashMap<List<Byte>, ByteArray>()
         for (extra in 0..9) {
             try {

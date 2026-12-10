@@ -59,6 +59,7 @@ class EncodeForm {
     var pass2 by mutableStateOf("")
     var msg by mutableStateOf("")
     var useCard by mutableStateOf(false)
+    var shares by mutableIntStateOf(1)
 }
 
 class MainActivity : ComponentActivity() {
@@ -134,7 +135,8 @@ fun ModePicker(mode: Mode, onChange: (Mode) -> Unit) {
 fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var bmp by remember { mutableStateOf<Bitmap?>(null) }
+    var chunks by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var shown by remember { mutableIntStateOf(1) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val visible = form.mode == Mode.VISIBLE
@@ -158,6 +160,21 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                 Text(if (cardKey == null) "No key card loaded. Create or load one in the Tools tab." else "Key card loaded.")
             }
         }
+        if (!visible) {
+            Text("Random shares: ${if (form.shares == 1) "off" else form.shares.toString()}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { if (form.shares > 1) form.shares-- }) { Text("-") }
+                Text("${form.shares} share(s)")
+                Button(onClick = { if (form.shares < 6) form.shares++ }) { Text("+") }
+            }
+            if (form.shares > 1) {
+                Text(
+                    "The message is split into ${form.shares} shares. Every chunk looks like random noise on its own, " +
+                        "and even all but one share reveals nothing. All shares are needed to decode. " +
+                        "The total image size is ${form.shares} times larger."
+                )
+            }
+        }
         OutlinedTextField(
             value = form.msg, onValueChange = { form.msg = it },
             label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3
@@ -173,29 +190,45 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                     val m = form.mode
                     val p = form.pass
                     val t = form.msg
+                    val n = if (visible) 1 else form.shares
                     val card = if (needCard) cardKey else null
                     scope.launch {
                         val r = withContext(Dispatchers.Default) {
                             runCatching {
                                 val syms = when (m) {
-                                    Mode.SECURE -> Cistercian.encodeMessage(p, t)
-                                    Mode.ULTIMATE -> Cistercian.encodeUltimate(p, t, card)
+                                    Mode.SECURE -> Cistercian.encodeMessage(p, t, n)
+                                    Mode.ULTIMATE -> Cistercian.encodeUltimate(p, t, card, n)
                                     Mode.VISIBLE -> WordCodec.encodeVisible(t, p)
                                 }
-                                Cistercian.render(syms)
+                                Cistercian.renderChunks(syms, n)
                             }
                         }
                         busy = false
-                        r.onSuccess { bmp = it; status = "Done" }
-                            .onFailure { status = it.message ?: "Error" }
+                        r.onSuccess {
+                            chunks = it
+                            shown = n
+                            status = "Done: ${it.size} chunk(s)" + (if (n > 1) " in $n shares" else "") +
+                                ". Every chunk is needed to decode."
+                        }.onFailure { status = it.message ?: "Error" }
                     }
                 }
             }
         ) { Text("Encode") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        bmp?.let { b ->
-            Image(b.asImageBitmap(), contentDescription = "Encoded message", modifier = Modifier.fillMaxWidth())
-            Button(onClick = { status = saveToPictures(ctx, b) }) { Text("Save PNG") }
+        if (chunks.isNotEmpty()) {
+            Button(onClick = { status = saveChunks(ctx, chunks, "cipher", shown) }) {
+                Text("Save all ${chunks.size} chunk PNG(s)")
+            }
+            val per = chunks.size / shown
+            for ((i, b) in chunks.withIndex()) {
+                val label = if (shown > 1) {
+                    "Share ${i / per + 1} of $shown, chunk ${i % per + 1} of $per"
+                } else {
+                    "Chunk ${i + 1} of ${chunks.size}"
+                }
+                Text(label)
+                Image(b.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxWidth())
+            }
         }
         Text(status)
     }
@@ -207,10 +240,12 @@ fun DecodeScreen(cardKey: ByteArray?) {
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(Mode.SECURE) }
     var pass by remember { mutableStateOf("") }
-    var uri by remember { mutableStateOf<Uri?>(null) }
+    var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var result by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri = it }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { list ->
+        uris = (uris + list).distinct()
+    }
     Column(
         Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -219,25 +254,30 @@ fun DecodeScreen(cardKey: ByteArray?) {
         if (mode == Mode.ULTIMATE) {
             Text(if (cardKey == null) "No key card loaded (only needed if the message used one)." else "Key card loaded.")
         }
-        Button(onClick = { picker.launch("image/png") }) {
-            Text(if (uri == null) "Choose image" else "Image selected")
-        }
+        Button(onClick = { picker.launch("image/*") }) { Text("Add chunk image(s) or photos") }
+        Text(
+            "${uris.size} image file(s) selected. Add every chunk (and every share), in any order. " +
+                "Photos and scans are straightened automatically: one whole chunk per picture, " +
+                "all four corner brackets visible, plain background, good light."
+        )
+        Button(enabled = uris.isNotEmpty(), onClick = { uris = emptyList() }) { Text("Clear images") }
         PassField(pass, { pass = it }, if (mode == Mode.VISIBLE) "Passphrase (blank if none was used)" else "Passphrase")
         Button(
-            enabled = !busy && uri != null && (mode == Mode.VISIBLE || pass.isNotEmpty()),
+            enabled = !busy && uris.isNotEmpty() && (mode == Mode.VISIBLE || pass.isNotEmpty()),
             onClick = {
                 busy = true
                 result = "Decoding..."
                 val m = mode
+                val files = uris
                 scope.launch {
                     val r = withContext(Dispatchers.Default) {
                         runCatching {
-                            val b = loadBitmap(ctx, uri!!)
-                            val syms = Cistercian.readSymbols(b)
+                            val found = files.flatMap { Scan.readChunksAuto(ctx, it) }
+                            val a = Cistercian.assemble(found)
                             when (m) {
-                                Mode.SECURE -> Cistercian.decodeMessage(syms, pass)
-                                Mode.ULTIMATE -> Cistercian.decodeUltimate(syms, pass, cardKey)
-                                Mode.VISIBLE -> WordCodec.decodeVisible(syms, pass)
+                                Mode.SECURE -> Cistercian.decodeMessage(a, pass)
+                                Mode.ULTIMATE -> Cistercian.decodeUltimate(a, pass, cardKey)
+                                Mode.VISIBLE -> WordCodec.decodeVisible(a.symbols, pass)
                             }
                         }
                     }
@@ -256,13 +296,15 @@ fun ToolsScreen(cardKey: ByteArray?, setCard: (ByteArray?) -> Unit, generated: S
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var wordCount by remember { mutableIntStateOf(8) }
-    var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var cardBmps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     var status by remember { mutableStateOf("") }
     val cardPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
         if (u != null) {
             scope.launch {
                 val r = withContext(Dispatchers.Default) {
-                    runCatching { Cistercian.decodeCard(Cistercian.readSymbols(loadBitmap(ctx, u))) }
+                    runCatching {
+                        Cistercian.decodeCard(Cistercian.assemble(Scan.readChunksAuto(ctx, u)).symbols)
+                    }
                 }
                 r.onSuccess { setCard(it); status = "Key card loaded into memory." }
                     .onFailure { status = it.message ?: "Error" }
@@ -289,17 +331,17 @@ fun ToolsScreen(cardKey: ByteArray?, setCard: (ByteArray?) -> Unit, generated: S
         Button(onClick = {
             val k = Cistercian.newCardKey()
             setCard(k)
-            cardBmp = Cistercian.render(Cistercian.encodeCard(k))
+            cardBmps = Cistercian.renderChunks(Cistercian.encodeCard(k))
             status = "New key card created. Save the PNG and store it away from your messages."
         }) { Text("Create new key card") }
-        Button(onClick = { cardPicker.launch("image/png") }) { Text("Load key card image") }
-        Button(enabled = cardKey != null, onClick = { setCard(null); cardBmp = null; status = "Key card cleared from memory." }) {
+        Button(onClick = { cardPicker.launch("image/*") }) { Text("Load key card image or photo") }
+        Button(enabled = cardKey != null, onClick = { setCard(null); cardBmps = emptyList(); status = "Key card cleared from memory." }) {
             Text("Forget key card")
         }
         Text(if (cardKey == null) "No key card in memory." else "A key card is in memory.")
-        cardBmp?.let { b ->
-            Image(b.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
-            Button(onClick = { status = saveToPictures(ctx, b) }) { Text("Save key card PNG") }
+        if (cardBmps.isNotEmpty()) {
+            Image(cardBmps[0].asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
+            Button(onClick = { status = saveChunks(ctx, cardBmps, "keycard", 1) }) { Text("Save key card PNG") }
         }
         Text(status)
     }
@@ -315,15 +357,26 @@ fun loadBitmap(ctx: Context, uri: Uri): Bitmap {
     } ?: error("Cannot read image")
 }
 
-fun saveToPictures(ctx: Context, bmp: Bitmap): String = try {
-    val v = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "cipher_${System.currentTimeMillis()}.png")
-        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CistercianCipher")
+fun saveChunks(ctx: Context, chunks: List<Bitmap>, prefix: String, shares: Int): String = try {
+    val stamp = System.currentTimeMillis()
+    val per = chunks.size / shares
+    val width = maxOf(2, chunks.size.toString().length)
+    for ((i, bmp) in chunks.withIndex()) {
+        val name = if (shares > 1) {
+            "${prefix}_${stamp}_share_${(i / per + 1).toString().padStart(2, '0')}_of_${shares.toString().padStart(2, '0')}" +
+                "_chunk_${(i % per + 1).toString().padStart(width, '0')}_of_${per.toString().padStart(width, '0')}.png"
+        } else {
+            "${prefix}_${stamp}_chunk_${(i + 1).toString().padStart(width, '0')}_of_${chunks.size.toString().padStart(width, '0')}.png"
+        }
+        val v = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CistercianCipher")
+        }
+        val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+        ctx.contentResolver.openOutputStream(u)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
-    val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
-    ctx.contentResolver.openOutputStream(u)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    "Saved to Pictures/CistercianCipher"
+    "Saved ${chunks.size} file(s) to Pictures/CistercianCipher"
 } catch (e: Exception) {
     "Save failed: ${e.message}"
 }
