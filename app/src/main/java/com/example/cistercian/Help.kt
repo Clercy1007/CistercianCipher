@@ -1,0 +1,149 @@
+package com.example.cistercian
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+private val HELP: List<Pair<String, String>> = listOf(
+    "What this app does" to
+        "Turns a typed message, or a small file, into pictures made of Cistercian numerals, the medieval " +
+        "single-stem number symbols, and turns those pictures back into the original. The app has 9,999 " +
+        "distinct symbols: 9,743 common English words, plus 256 byte values used to spell out any word that is " +
+        "not on the list and any other character, such as digits, punctuation and accented letters.\n\n" +
+        "Everything happens on your phone. Nothing is sent anywhere, and no passphrase or key is stored.",
+
+    "The three modes" to
+        "Secure: the content is compressed, then encrypted with AES-256-GCM using a key made from your " +
+        "passphrase (scrypt). The pictures look like random symbols. Error-correction symbols let the app " +
+        "still read a chunk if a few symbols are smudged or misread.\n\n" +
+        "Ultimate: the same idea with stronger protection. The key is made with Argon2id (128 MB of memory, " +
+        "3 passes), so each passphrase guess costs an attacker far more. You can also require a key card. " +
+        "Content is padded to hide its length, and error correction is stronger. It takes several seconds and " +
+        "about 128 MB of memory per encode or decode.\n\n" +
+        "Visible words: each word gets its own symbol, so the picture can be read word-for-word by anyone with " +
+        "the app. An optional passphrase shuffles which symbol means which word. This is a substitution code " +
+        "that frequency analysis can break, so do not use it for anything sensitive. It has no error " +
+        "correction, it handles text only, and a wrong passphrase gives gibberish instead of an error.\n\n" +
+        "Choose the same mode when decoding that you used when encoding.",
+
+    "Text or file" to
+        "In Secure and Ultimate, choose Text to type or paste a message, or File to pick a file from your " +
+        "phone, such as a .txt note. This saves opening the file to copy and paste.\n\n" +
+        "The app compresses the file before encrypting it. Plain text is packed with the word list when that " +
+        "round-trips exactly, otherwise with standard deflate compression. The filename is encrypted along " +
+        "with the contents. When you decode, the app offers to save the file under its original name, and " +
+        "shows a preview if it is text.\n\n" +
+        "Files work best when small. Notes and written work compress to about a quarter of their size, but " +
+        "photos, PDFs and zip files barely shrink and produce huge numbers of chunks.",
+
+    "Encoding" to
+        "1. Open the Encode tab and choose a mode.\n" +
+        "2. Enter a passphrase twice. It is required in Secure and Ultimate. Use long random words or a " +
+        "generated passphrase (see Tools).\n" +
+        "3. Optional: set Random shares (see below). In Ultimate you can also tick \"Also require key card\".\n" +
+        "4. Type your message, or choose File and pick a file.\n" +
+        "5. Tap Encode. Use Prev and Next to preview the chunks one at a time.\n" +
+        "6. Tap \"Save all chunk PNGs\". The files go to Pictures/CistercianCipher. They are drawn and saved " +
+        "one at a time, so long messages do not exhaust memory.",
+
+    "Chunks" to
+        "The picture is split into chunks. Each chunk is a 10 by 10 grid with corner brackets and a header row. " +
+        "The header shows the chunk number, the total number of chunks and the share count as numerals. " +
+        "You need every chunk to decode, but you can scan or add them in any order. You can print them, store " +
+        "them in different places, or send them separately.",
+
+    "Decoding" to
+        "1. Open the Decode tab and choose the same mode you used to encode.\n" +
+        "2. Tap \"Add chunk image(s) or photos\" and select every chunk. You can add them in several batches " +
+        "and in any order.\n" +
+        "3. Enter the passphrase and tap Decode.\n" +
+        "4. A text message appears on screen. For a file, tap \"Save file\" and choose where to store it.\n\n" +
+        "If a chunk is missing, the app tells you which numbers are missing. Open files from decoding only " +
+        "if you trust where they came from.",
+
+    "Random shares" to
+        "In Secure and Ultimate, Random shares splits the encrypted data into 2 to 6 shares. Every chunk then " +
+        "looks like random noise on its own, and even all shares but one reveal nothing at all. All shares are " +
+        "needed to decode. The total image size grows by the number of shares. Keep a backup copy of each " +
+        "share in a separate place, because losing one share means losing the message for good.\n\n" +
+        "Files are labelled \"share X of N, chunk Y of Z\" when you save them.",
+
+    "Key card (Ultimate)" to
+        "A key card is a random 256-bit secret drawn as a small picture of symbols. When you require one, " +
+        "decoding needs both the passphrase and the key card.\n" +
+        "- Tools tab: \"Create new key card\", then \"Save key card PNG\".\n" +
+        "- Store the card separately from your messages. If you lose it, messages that need it cannot be " +
+        "decoded, and there is no way to recover them.\n" +
+        "- The app keeps the card in memory only. After closing the app, use \"Load key card image or " +
+        "photo\" to load it again.",
+
+    "Passphrase generator" to
+        "Tools tab: choose 4 to 16 words and tap Generate. Each word adds about 13 bits of strength, so 8 " +
+        "words gives about 106 bits. Write it down on paper. It is not saved anywhere and disappears when " +
+        "the app closes.",
+
+    "Size limits" to
+        "The compressed content must fit in 65,535 bytes. For typed text that is roughly 29,000 words of " +
+        "ordinary English. A file can be up to 2 MB before compression, but must compress to 65,535 bytes " +
+        "or less.\n\n" +
+        "Each chunk holds about 140 bytes of content in Secure mode and about 110 in Ultimate. A 1,000-word " +
+        "text takes about 16 chunks in Secure and 20 in Ultimate. A 5,000-word text takes about 80 and 100. " +
+        "Shares multiply these counts. The app shows the chunk count after encoding.",
+
+    "Printing and scanning" to
+        "You can decode from the saved PNG files, or from printed copies that you scan or photograph. The app " +
+        "straightens photos automatically and corrects rotation, tilt and uneven lighting.\n" +
+        "- Take one picture per chunk, with the whole page in view and all four corner brackets visible.\n" +
+        "- Use a plain background and even light, with no glare or shadows across the page.\n" +
+        "- Print each chunk at least 12 to 15 cm wide, sharp and without \"fit to page\" blurring. A laser " +
+        "printer works best.\n" +
+        "- Send PNG files as documents or files. Messaging apps that recompress pictures damage the symbols.",
+
+    "Privacy and safety" to
+        "- Screenshots are blocked inside the app.\n" +
+        "- Saved images appear in your gallery and may be backed up to the cloud. Move them to a safe place " +
+        "if that matters to you.\n" +
+        "- The strength of Secure and Ultimate depends on your passphrase. A short or guessable one can be " +
+        "cracked, whatever the mode.\n" +
+        "- Chunk counts and sizes are visible. They show roughly how long the content is.\n" +
+        "- There is no recovery for a lost passphrase, key card or share.\n" +
+        "- This app was written for personal use and has not been independently reviewed. For high-stakes " +
+        "secrets, use a reviewed tool such as age or GPG.",
+
+    "Troubleshooting" to
+        "\"Wrong passphrase or damaged image\": check the mode, the passphrase, and whether the images are " +
+        "clear and complete.\n\n" +
+        "\"Missing chunk(s)\": add the numbered chunks it lists.\n\n" +
+        "\"Different messages\": the images come from more than one message.\n\n" +
+        "\"Could not find the four corner brackets\": retake the picture with the whole page in view, on a " +
+        "plain background, in good light.\n\n" +
+        "\"Needs its key card\": load the key card in Tools, then decode again.\n\n" +
+        "\"File too large\": the file does not compress to 65,535 bytes. Use a shorter or more compressible " +
+        "file.\n\n" +
+        "Memory error in Ultimate mode: close other apps and try again."
+)
+
+@Composable
+fun HelpScreen(onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("Cistercian Cipher help", style = MaterialTheme.typography.headlineSmall)
+        for ((title, body) in HELP) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(body)
+        }
+        Button(onClick = onClose) { Text("Close help") }
+    }
+}
