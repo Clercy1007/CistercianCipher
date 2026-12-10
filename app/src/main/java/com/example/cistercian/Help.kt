@@ -86,13 +86,16 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Files are labelled \"share X of N, chunk Y of Z\" when you save them.",
 
     "Key card (Ultimate)" to
-        "A key card is a random 256-bit secret drawn as a small picture of symbols. When you require one, " +
-        "decoding needs both the passphrase and the key card.\n" +
+        "A key card is a random 256-bit secret. It is drawn as a triangle of 36 symbols: 1 symbol on the top " +
+        "row, 2 on the next, and so on down to 8 on the bottom row, all centred. This makes it look quite " +
+        "different from the square message chunks. When you require a key card, decoding needs both the " +
+        "passphrase and the key card.\n" +
         "- Tools tab: \"Create new key card\", then \"Save key card PNG\".\n" +
         "- Store the card separately from your messages. If you lose it, messages that need it cannot be " +
         "decoded, and there is no way to recover them.\n" +
         "- The app keeps the card in memory only. After closing the app, use \"Load key card image or " +
-        "photo\" to load it again.",
+        "photo\" to load it again. Photos of a printed card are straightened automatically.\n" +
+        "- Key cards from earlier versions (square layout) still load.",
 
     "Passphrase generator" to
         "Tools tab: choose 4 to 16 words and tap Generate. Each word adds about 13 bits of strength, so 8 " +

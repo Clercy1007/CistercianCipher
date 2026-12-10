@@ -5,21 +5,25 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Straightens photos and scans of a printed chunk, then hands the corrected image to Cistercian.readChunks.
- * Works with any rotation (90-degree turns are tried automatically), perspective tilt and uneven lighting.
- * Needs one chunk per image, the whole page in view, and all four corner brackets visible.
- * Tries the current page layout first, then the earlier (header row) layout.
+ * Straightens photos and scans of a printed chunk or key card, then hands the corrected image to
+ * Cistercian.readChunks. Works with any rotation (90-degree turns are tried automatically), perspective
+ * tilt and uneven lighting. Needs one page per image, the whole page in view, and all four corner
+ * brackets visible. Page layouts are tried in order of how well their shape matches the photo.
  */
 object Scan {
     private const val PW = Cistercian.PAGE_W
     private const val PH = Cistercian.PAGE_H
     private const val LW = Cistercian.LEGACY_W
     private const val LH = Cistercian.LEGACY_H
+    private const val TW = Cistercian.TRI_W
+    private const val TH = Cistercian.TRI_H
     /** Distance of each bracket's centre of mass from the page edges, in reference pixels. */
     private const val CC = 12.277777777777779
 
@@ -36,7 +40,7 @@ object Scan {
         val w = bounds.outWidth
         val h = bounds.outHeight
         require(w > 0 && h > 0) { "Cannot read image" }
-        if (w == PW || w == LW) {
+        if (w == PW || w == LW || w == TW) {
             try {
                 return Cistercian.readChunks(loadBitmap(ctx, uri))
             } catch (e: Exception) {
@@ -101,7 +105,7 @@ object Scan {
                 "Could not find the four corner brackets. Show the whole page on a plain background, in good light."
             )
 
-        // scale of the photo relative to the reference page, to pre-blur large photos before sampling
+        // scale of the photo relative to a reference page, to pre-blur large photos before sampling
         var area = 0.0
         for (i in 0 until 4) {
             val a = pts[i]
@@ -115,9 +119,20 @@ object Scan {
             ByteArray(w * h) { i -> boxMean(ii, w, h, i % w, i / w, pr).toInt().toByte() }
         } else gray
 
+        // try the page shape that best matches the photographed quadrilateral first
+        val wTop = hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+        val wBottom = hypot(pts[2][0] - pts[3][0], pts[2][1] - pts[3][1])
+        val hLeft = hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1])
+        val hRight = hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+        val qa = (wTop + wBottom) / (hLeft + hRight)
+        val layouts = arrayOf(intArrayOf(PW, PH), intArrayOf(LW, LH), intArrayOf(TW, TH))
+        val ordered = layouts.sortedBy { l ->
+            val a = (l[0] - 2 * CC) / (l[1] - 2 * CC)
+            min(abs(ln(qa / a)), abs(ln(qa * a)))
+        }
+
         var lastError: Exception? = null
-        val layouts = arrayOf(intArrayOf(PW, PH), intArrayOf(LW, LH))
-        for (layout in layouts) {
+        for (layout in ordered) {
             val ref = refFor(layout[0], layout[1])
             for (k in 0 until 4) {
                 val photo = Array(4) { pts[(it + k) % 4] }
@@ -132,7 +147,7 @@ object Scan {
         }
         throw IllegalArgumentException(
             "Could not read this photo after straightening (" + (lastError?.message ?: "unknown") +
-                "). Try a sharper, evenly lit picture of the whole chunk."
+                "). Try a sharper, evenly lit picture of the whole page."
         )
     }
 

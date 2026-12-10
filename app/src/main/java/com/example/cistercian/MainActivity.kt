@@ -480,7 +480,7 @@ fun ToolsScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var wordCount by remember { mutableIntStateOf(8) }
-    var cardBmps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
     var status by remember { mutableStateOf("") }
     val cardPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
         if (u != null) {
@@ -517,17 +517,18 @@ fun ToolsScreen(
         Button(onClick = {
             val k = Cistercian.newCardKey()
             setCard(k)
-            cardBmps = Cistercian.renderChunks(Cistercian.encodeCard(k))
+            cardBmp = Cistercian.renderCard(Cistercian.encodeCard(k))
             status = "New key card created. Save the PNG and store it away from your messages."
         }) { Text("Create new key card") }
         Button(onClick = { cardPicker.launch("image/*") }) { Text("Load key card image or photo") }
-        Button(enabled = cardKey != null, onClick = { setCard(null); cardBmps = emptyList(); status = "Key card cleared from memory." }) {
+        Button(enabled = cardKey != null, onClick = { setCard(null); cardBmp = null; status = "Key card cleared from memory." }) {
             Text("Forget key card")
         }
         Text(if (cardKey == null) "No key card in memory." else "A key card is in memory.")
-        if (cardBmps.isNotEmpty()) {
-            Image(cardBmps[0].asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
-            Button(onClick = { status = saveChunks(ctx, cardBmps, "keycard", 1) }) { Text("Save key card PNG") }
+        val card = cardBmp
+        if (card != null) {
+            Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
+            Button(onClick = { status = saveCardPng(ctx, card) }) { Text("Save key card PNG") }
         }
         Text(status)
     }
@@ -596,6 +597,14 @@ private fun saveBitmap(ctx: Context, bmp: Bitmap, name: String) {
     ctx.contentResolver.openOutputStream(u)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
+/** Saves the triangular key card picture as one PNG. */
+fun saveCardPng(ctx: Context, bmp: Bitmap): String = try {
+    saveBitmap(ctx, bmp, "keycard_${System.currentTimeMillis()}.png")
+    "Saved key card to Pictures/CistercianCipher"
+} catch (e: Exception) {
+    "Save failed: ${e.message}"
+}
+
 /** Draws, saves and frees one chunk at a time, so even long messages need little memory. */
 fun saveAllChunks(
     ctx: Context,
@@ -651,14 +660,4 @@ fun saveZip(
     "Saved $total chunk(s) in one ZIP archive"
 } catch (e: Exception) {
     "ZIP save failed: ${e.message}"
-}
-
-fun saveChunks(ctx: Context, chunks: List<Bitmap>, prefix: String, shares: Int): String = try {
-    val stamp = System.currentTimeMillis()
-    for ((i, bmp) in chunks.withIndex()) {
-        saveBitmap(ctx, bmp, chunkFileName(prefix, stamp, i, chunks.size, shares))
-    }
-    "Saved ${chunks.size} file(s) to Pictures/CistercianCipher"
-} catch (e: Exception) {
-    "Save failed: ${e.message}"
 }

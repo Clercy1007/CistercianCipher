@@ -44,6 +44,12 @@ object Cistercian {
     const val LEGACY_W = COLS * CW + 2 * M
     const val LEGACY_H = 2 * M + (ROWS + 1) * CH
 
+    /** Key card: a centred triangle, 1 symbol on the first row, 2 on the second, up to 8 rows (36 symbols). */
+    const val TRI_ROWS = 8
+    const val TRI_CAP = TRI_ROWS * (TRI_ROWS + 1) / 2
+    const val TRI_W = TRI_ROWS * CW + 2 * M
+    const val TRI_H = TRI_ROWS * CH + 2 * M
+
     private const val PAD = 64
     private const val ULT_PAD = 512
     private val BP = BigInteger.valueOf(ReedSolomon.P.toLong())
@@ -118,12 +124,14 @@ object Cistercian {
         }
     }
 
-    private fun drawAt(c: Canvas, col: Int, row: Int, sym: Int) {
+    private fun drawAtPx(c: Canvas, x: Int, y: Int, sym: Int) {
         c.save()
-        c.translate((M + col * CW).toFloat(), (M + row * CH).toFloat())
+        c.translate(x.toFloat(), y.toFloat())
         drawCell(c, sym)
         c.restore()
     }
+
+    private fun drawAt(c: Canvas, col: Int, row: Int, sym: Int) = drawAtPx(c, M + col * CW, M + row * CH, sym)
 
     /**
      * Thick corner brackets (arms 22 px long, 8 px thick) in the margin. Scan.kt finds their centres
@@ -157,10 +165,30 @@ object Cistercian {
         return bmp
     }
 
-    /** All chunks at once. Only for small sets such as the key card; messages and files use renderChunk. */
+    /** All chunks at once. Only for small sets; messages and files use renderChunk. */
     fun renderChunks(symbols: List<Int>, shares: Int = 1): List<Bitmap> {
         val total = chunkCount(symbols)
         return (0 until total).map { renderChunk(symbols, shares, it, total) }
+    }
+
+    /** x of cell [j] in triangle row [r]: rows are centred, each row one half-cell further in than the one below. */
+    private fun triX(r: Int, j: Int) = M + (TRI_ROWS - 1 - r) * CW / 2 + j * CW
+
+    /** Key card picture: symbols laid out row by row in a centred triangle (1, 2, 3 ... symbols per row). */
+    fun renderCard(symbols: List<Int>): Bitmap {
+        require(symbols.size <= TRI_CAP) { "Key card has too many symbols" }
+        val bmp = Bitmap.createBitmap(TRI_W, TRI_H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        drawMarks(c, TRI_W, TRI_H)
+        var i = 0
+        for (r in 0 until TRI_ROWS) {
+            for (j in 0..r) {
+                if (i >= symbols.size) return bmp
+                drawAtPx(c, triX(r, j), M + r * CH, symbols[i++])
+            }
+        }
+        return bmp
     }
 
     // ---------- reading ----------
@@ -239,11 +267,21 @@ object Cistercian {
             ?: throw IllegalArgumentException(HEADER_ERROR)
     }
 
+    /** Triangular key card. It has no header, so the error correction itself confirms the picture is right way up. */
+    private fun readCard(ink: Ink): List<Chunk> {
+        val syms = IntArray(TRI_CAP)
+        var i = 0
+        for (r in 0 until TRI_ROWS) for (j in 0..r) syms[i++] = ink.cell(triX(r, j), M + r * CH)
+        decodeCard(syms.toList())
+        return listOf(Chunk(1, 1, 1, syms))
+    }
+
     /** Reads every chunk found in one image (a single chunk, or several stacked vertically). */
     fun readChunks(bmp: Bitmap): List<Chunk> {
         val ink = inkOf(bmp)
         val w = bmp.width
         val h = bmp.height
+        if (w == TRI_W && h == TRI_H) return readCard(ink)
         if (w == PAGE_W && h > 0 && h % PAGE_H == 0) {
             return (0 until h / PAGE_H).map { j ->
                 val oy0 = j * PAGE_H
@@ -522,7 +560,7 @@ object Cistercian {
     }
 
     // =====================================================================
-    // KEY CARD: a random 256-bit key drawn as symbols (RS(16)), kept in memory only.
+    // KEY CARD: a random 256-bit key drawn as symbols (RS(16)) in a triangle, kept in memory only.
     // =====================================================================
     fun newCardKey(): ByteArray = ByteArray(32).also { rng.nextBytes(it) }
 
