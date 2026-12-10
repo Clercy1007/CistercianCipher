@@ -4,12 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.generators.SCrypt
+import org.bouncycastle.crypto.params.Argon2Parameters
 import java.math.BigInteger
 import java.security.SecureRandom
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+
+class NeedCardException : Exception("This message needs its key card. Load it in the Tools tab first.")
 
 object Cistercian {
     const val COLS = 10
@@ -19,6 +24,7 @@ object Cistercian {
     const val CH = 140
     const val M = 30
     private const val PAD = 64
+    private const val ULT_PAD = 512
     private val BP = BigInteger.valueOf(ReedSolomon.P.toLong())
     private val rng = SecureRandom()
 
@@ -80,12 +86,27 @@ object Cistercian {
         }
     }
 
+    /** Corner brackets in the margin: reserved for future camera scanning (alignment / deskew). */
+    private fun drawMarks(c: Canvas, w: Int, h: Int) {
+        val s = 20f
+        val o = 8f
+        val ww = w.toFloat()
+        val hh = h.toFloat()
+        c.drawLine(o, o, o + s, o, paint); c.drawLine(o, o, o, o + s, paint)
+        c.drawLine(ww - o, o, ww - o - s, o, paint); c.drawLine(ww - o, o, ww - o, o + s, paint)
+        c.drawLine(o, hh - o, o + s, hh - o, paint); c.drawLine(o, hh - o, o, hh - o - s, paint)
+        c.drawLine(ww - o, hh - o, ww - o - s, hh - o, paint); c.drawLine(ww - o, hh - o, ww - o, hh - o - s, paint)
+    }
+
     fun render(symbols: List<Int>): Bitmap {
         val pages = (symbols.size + PER_PAGE - 1) / PER_PAGE
         val totalRows = pages * ROWS
-        val bmp = Bitmap.createBitmap(COLS * CW + 2 * M, totalRows * CH + 2 * M, Bitmap.Config.ARGB_8888)
+        val w = COLS * CW + 2 * M
+        val h = totalRows * CH + 2 * M
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
+        drawMarks(c, w, h)
         for ((i, s) in symbols.withIndex()) {
             val page = i / PER_PAGE
             val idx = ORDER[i % PER_PAGE]
@@ -158,8 +179,8 @@ object Cistercian {
         return list
     }
 
-    // ---------- symbols <-> bytes (secure mode) ----------
-    private fun toSymbols(blob: ByteArray): List<Int> {
+    // ---------- symbols <-> bytes ----------
+    private fun toSymbols(blob: ByteArray, rs: RsCodec): List<Int> {
         var n = BigInteger(1, blob)
         val d = ArrayList<Int>()
         while (n.signum() > 0) {
@@ -168,11 +189,11 @@ object Cistercian {
             n = qr[0]
         }
         d.reverse()
-        return ReedSolomon.protect(d.toIntArray()).map { it + 1 }
+        return rs.protect(d.toIntArray()).map { it + 1 }
     }
 
-    private fun fromSymbols(syms: List<Int>): ByteArray {
-        val v = ReedSolomon.recover(IntArray(syms.size) { (syms[it] - 1).coerceIn(0, ReedSolomon.P - 1) })
+    private fun fromSymbols(syms: List<Int>, rs: RsCodec): ByteArray {
+        val v = rs.recover(IntArray(syms.size) { (syms[it] - 1).coerceIn(0, ReedSolomon.P - 1) })
         var n = BigInteger.ZERO
         for (x in v) n = n.multiply(BP).add(BigInteger.valueOf(x.toLong()))
         val b = n.toByteArray()
@@ -180,12 +201,20 @@ object Cistercian {
         return b.copyOfRange(1, b.size)
     }
 
+    private fun hmac(key: ByteArray, data: ByteArray): ByteArray {
+        val m = Mac.getInstance("HmacSHA256")
+        m.init(SecretKeySpec(key, "HmacSHA256"))
+        return m.doFinal(data)
+    }
+
+    // =====================================================================
+    // SECURE mode: words/bytes -> packed -> AES-256-GCM (scrypt key) -> base 9973 -> RS(16) -> full pages
+    // =====================================================================
     private fun key(pass: String, salt: ByteArray): ByteArray =
         SCrypt.generate(pass.toByteArray(Charsets.UTF_8), salt, 1 shl 17, 8, 1, 32)
 
     private val AAD = byteArrayOf(1)
 
-    /** SECURE: words/bytes -> packed -> AES-256-GCM (scrypt key) -> base 9973 -> Reed-Solomon -> full pages. */
     fun encodeMessage(pass: String, text: String): List<Int> {
         val t = WordCodec.pack(WordCodec.tokenize(text))
         require(t.size <= 65535) { "Message too long" }
@@ -204,7 +233,7 @@ object Cistercian {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
             cipher.updateAAD(AAD)
-            val syms = toSymbols(byteArrayOf(1) + salt + nonce + cipher.doFinal(p))
+            val syms = toSymbols(byteArrayOf(1) + salt + nonce + cipher.doFinal(p), ReedSolomon.STD)
             if (syms.size % PER_PAGE == 0) return syms
         }
         throw IllegalStateException("Could not align padding to the grid")
@@ -214,7 +243,7 @@ object Cistercian {
         val keys = HashMap<List<Byte>, ByteArray>()
         for (extra in 0..9) {
             try {
-                val blob = fromSymbols(symbols + List(extra) { 1 })
+                val blob = fromSymbols(symbols + List(extra) { 1 }, ReedSolomon.STD)
                 if (blob.size < 28 + 16 + 2) continue
                 val salt = blob.copyOfRange(0, 16)
                 val nonce = blob.copyOfRange(16, 28)
@@ -230,5 +259,101 @@ object Cistercian {
             }
         }
         throw IllegalArgumentException("Could not decode: wrong passphrase or damaged image")
+    }
+
+    // =====================================================================
+    // ULTIMATE mode: Argon2id (128 MiB, 3 passes) + optional key card via HKDF,
+    // AES-256-GCM, 512-byte padding buckets, RS(32), full pages.
+    // Header (authenticated as AAD): [version=2][flags: 1 = key card required]
+    // =====================================================================
+    private fun argon2id(pass: String, salt: ByteArray): ByteArray {
+        val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+            .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+            .withIterations(3)
+            .withMemoryAsKB(131072)
+            .withParallelism(1)
+            .withSalt(salt)
+            .build()
+        val gen = Argon2BytesGenerator()
+        gen.init(params)
+        val out = ByteArray(32)
+        gen.generateBytes(pass.toByteArray(Charsets.UTF_8), out)
+        return out
+    }
+
+    private fun ultimateKey(pass: String, salt: ByteArray, card: ByteArray?): ByteArray {
+        val ikm = argon2id(pass, salt)
+        val prk = hmac(card ?: ByteArray(32), ikm)
+        return hmac(prk, "cistercian-ultimate-v1 aes-256-gcm".toByteArray(Charsets.UTF_8) + byteArrayOf(1))
+    }
+
+    fun encodeUltimate(pass: String, text: String, card: ByteArray?): List<Int> {
+        val t = WordCodec.pack(WordCodec.tokenize(text))
+        require(t.size <= 65535) { "Message too long" }
+        val salt = ByteArray(16).also { rng.nextBytes(it) }
+        val k = ultimateKey(pass, salt, card)
+        val header = byteArrayOf(2, (if (card != null) 1 else 0).toByte())
+        val len = 2 + t.size
+        val base = len + (ULT_PAD - len % ULT_PAD) % ULT_PAD
+        for (extra in 0 until 4000) {
+            val p = ByteArray(base + extra)
+            p[0] = (t.size shr 8).toByte()
+            p[1] = t.size.toByte()
+            System.arraycopy(t, 0, p, 2, t.size)
+            val fill = ByteArray(p.size - len).also { rng.nextBytes(it) }
+            System.arraycopy(fill, 0, p, len, fill.size)
+            val nonce = ByteArray(12).also { rng.nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
+            cipher.updateAAD(header)
+            val syms = toSymbols(byteArrayOf(1) + header + salt + nonce + cipher.doFinal(p), ReedSolomon.STRONG)
+            if (syms.size % PER_PAGE == 0) return syms
+        }
+        throw IllegalStateException("Could not align padding to the grid")
+    }
+
+    fun decodeUltimate(symbols: List<Int>, pass: String, card: ByteArray?): String {
+        val keys = HashMap<List<Byte>, ByteArray>()
+        for (extra in 0..9) {
+            try {
+                val blob = fromSymbols(symbols + List(extra) { 1 }, ReedSolomon.STRONG)
+                if (blob.size < 2 + 16 + 12 + 16 + 2 || blob[0].toInt() != 2) continue
+                val needCard = blob[1].toInt() == 1
+                if (needCard && card == null) throw NeedCardException()
+                val salt = blob.copyOfRange(2, 18)
+                val nonce = blob.copyOfRange(18, 30)
+                val k = keys.getOrPut(salt.toList()) { ultimateKey(pass, salt, if (needCard) card else null) }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
+                cipher.updateAAD(blob, 0, 2)
+                val p = cipher.doFinal(blob, 30, blob.size - 30)
+                val n = ((p[0].toInt() and 255) shl 8) or (p[1].toInt() and 255)
+                return WordCodec.detokenize(WordCodec.unpack(p.copyOfRange(2, 2 + n)))
+            } catch (e: NeedCardException) {
+                throw e
+            } catch (e: Exception) {
+                // try next trailing-length guess
+            }
+        }
+        throw IllegalArgumentException("Could not decode: wrong passphrase, missing/wrong key card, or damaged image")
+    }
+
+    // =====================================================================
+    // KEY CARD: a random 256-bit key drawn as symbols (RS(16)), kept in memory only.
+    // =====================================================================
+    fun newCardKey(): ByteArray = ByteArray(32).also { rng.nextBytes(it) }
+
+    fun encodeCard(key: ByteArray): List<Int> = toSymbols(byteArrayOf(1) + key, ReedSolomon.STD)
+
+    fun decodeCard(symbols: List<Int>): ByteArray {
+        for (extra in 0..3) {
+            try {
+                val k = fromSymbols(symbols + List(extra) { 1 }, ReedSolomon.STD)
+                if (k.size == 32) return k
+            } catch (e: Exception) {
+                // try next guess
+            }
+        }
+        throw IllegalArgumentException("Could not read key card image")
     }
 }
