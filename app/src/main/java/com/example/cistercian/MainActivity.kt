@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -57,6 +59,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 enum class Mode { SECURE, ULTIMATE, VISIBLE }
 
@@ -78,12 +83,12 @@ class EncodeResult(val symbols: List<Int>, val shares: Int) {
     val count: Int get() = Cistercian.chunkCount(symbols)
 }
 
-/** Lets the user choose where to save a decoded file. */
-class CreateAnyDocument : ActivityResultContract<String, Uri?>() {
+/** Lets the user choose where to save a file (a decoded file, or the ZIP of chunk images). */
+class CreateAnyDocument(private val mime: String = "*/*") : ActivityResultContract<String, Uri?>() {
     override fun createIntent(context: Context, input: String): Intent =
         Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
+            .setType(mime)
             .putExtra(Intent.EXTRA_TITLE, input)
 
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
@@ -186,7 +191,28 @@ fun ChunkPreview(r: EncodeResult) {
         Text(label)
         Button(enabled = pv < total - 1, onClick = { pv++ }) { Text("Next") }
     }
-    Image(bmp.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxWidth())
+    Text("Swipe the picture left or right to change chunk.")
+    Image(
+        bmp.asImageBitmap(),
+        contentDescription = label,
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(r) {
+                var dragTotal = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dragTotal = 0f },
+                    onDragEnd = {
+                        if (dragTotal < -80f && pv < total - 1) pv++
+                        else if (dragTotal > 80f && pv > 0) pv--
+                    },
+                    onDragCancel = { dragTotal = 0f },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        dragTotal += amount
+                    }
+                )
+            }
+    )
 }
 
 @Composable
@@ -206,6 +232,22 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
             form.fileUri = u
             form.fileName = nm
             form.fileSize = sz
+        }
+    }
+    val zipContract = remember { CreateAnyDocument("application/zip") }
+    val zipSaver = rememberLauncherForActivityResult(zipContract) { u ->
+        val r = result
+        if (u != null && r != null) {
+            saving = true
+            scope.launch {
+                val msg = withContext(Dispatchers.IO) {
+                    saveZip(ctx, u, r.symbols, r.shares, "cipher") { done, total ->
+                        status = "Adding $done of $total to the ZIP..."
+                    }
+                }
+                saving = false
+                status = msg
+            }
         }
     }
     Column(
@@ -329,6 +371,10 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                     }
                 }
             ) { Text("Save all ${r.count} chunk PNG(s)") }
+            Button(
+                enabled = !saving,
+                onClick = { zipSaver.launch("cipher_${System.currentTimeMillis()}.zip") }
+            ) { Text("Save as ZIP") }
             ChunkPreview(r)
         }
         Text(status)
@@ -371,7 +417,8 @@ fun DecodeScreen(cardKey: ByteArray?) {
         Text(
             "${uris.size} image file(s) selected. Add every chunk (and every share), in any order. " +
                 "Photos and scans are straightened automatically: one whole chunk per picture, " +
-                "all four corner brackets visible, plain background, good light."
+                "all four corner brackets visible, plain background, good light. " +
+                "If your chunks are in a ZIP, extract it first."
         )
         Button(enabled = uris.isNotEmpty(), onClick = { uris = emptyList() }) { Text("Clear images") }
         PassField(pass, { pass = it }, if (mode == Mode.VISIBLE) "Passphrase (blank if none was used)" else "Passphrase")
@@ -571,6 +618,39 @@ fun saveAllChunks(
     "Saved $total file(s) to Pictures/CistercianCipher"
 } catch (e: Exception) {
     "Save failed: ${e.message}"
+}
+
+/** Writes every chunk PNG into one ZIP at [uri], one chunk at a time. PNGs are already compressed, so the ZIP only stores them. */
+fun saveZip(
+    ctx: Context,
+    uri: Uri,
+    symbols: List<Int>,
+    shares: Int,
+    prefix: String,
+    onProgress: (Int, Int) -> Unit
+): String = try {
+    val stamp = System.currentTimeMillis()
+    val total = Cistercian.chunkCount(symbols)
+    val out = ctx.contentResolver.openOutputStream(uri) ?: error("Cannot write to that location")
+    ZipOutputStream(out.buffered()).use { zip ->
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        for (i in 0 until total) {
+            val bmp = Cistercian.renderChunk(symbols, shares, i, total)
+            try {
+                val bytes = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+                zip.putNextEntry(ZipEntry(chunkFileName(prefix, stamp, i, total, shares)))
+                zip.write(bytes.toByteArray())
+                zip.closeEntry()
+            } finally {
+                bmp.recycle()
+            }
+            onProgress(i + 1, total)
+        }
+    }
+    "Saved $total chunk(s) in one ZIP archive"
+} catch (e: Exception) {
+    "ZIP save failed: ${e.message}"
 }
 
 fun saveChunks(ctx: Context, chunks: List<Bitmap>, prefix: String, shares: Int): String = try {

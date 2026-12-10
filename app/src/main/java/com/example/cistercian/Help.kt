@@ -52,15 +52,22 @@ private val HELP: List<Pair<String, String>> = listOf(
         "generated passphrase (see Tools).\n" +
         "3. Optional: set Random shares (see below). In Ultimate you can also tick \"Also require key card\".\n" +
         "4. Type your message, or choose File and pick a file.\n" +
-        "5. Tap Encode. Use Prev and Next to preview the chunks one at a time.\n" +
-        "6. Tap \"Save all chunk PNGs\". The files go to Pictures/CistercianCipher. They are drawn and saved " +
-        "one at a time, so long messages do not exhaust memory.",
+        "5. Tap Encode. Use Prev and Next, or swipe the picture left or right, to preview the chunks one at " +
+        "a time.\n" +
+        "6. Save the chunks. \"Save all chunk PNGs\" puts the files in Pictures/CistercianCipher. \"Save as " +
+        "ZIP\" asks where to store one ZIP archive that holds every chunk. Chunks are drawn and saved one at " +
+        "a time, so long messages do not exhaust memory.\n\n" +
+        "A ZIP only bundles the pictures. It adds no protection, and to decode you must extract it first and " +
+        "add the PNG files.",
 
     "Chunks" to
-        "The picture is split into chunks. Each chunk is a 10 by 10 grid with corner brackets and a header row. " +
-        "The header shows the chunk number, the total number of chunks and the share count as numerals. " +
+        "The picture is split into chunks. Each chunk is a grid of 10 columns by 10 rows with corner brackets, " +
+        "plus a header column down the left side. The header column shows the chunk number, the total number " +
+        "of chunks and the share count as numerals in its first three cells. The other seven cells repair the " +
+        "header if up to three cells are misread.\n\n" +
         "You need every chunk to decode, but you can scan or add them in any order. You can print them, store " +
-        "them in different places, or send them separately.",
+        "them in different places, or send them separately. Chunk images from earlier versions of the app " +
+        "(header across the top) still decode.",
 
     "Decoding" to
         "1. Open the Decode tab and choose the same mode you used to encode.\n" +
@@ -105,7 +112,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "straightens photos automatically and corrects rotation, tilt and uneven lighting.\n" +
         "- Take one picture per chunk, with the whole page in view and all four corner brackets visible.\n" +
         "- Use a plain background and even light, with no glare or shadows across the page.\n" +
-        "- Print each chunk at least 12 to 15 cm wide, sharp and without \"fit to page\" blurring. A laser " +
+        "- Print each chunk at least 13 to 16 cm wide, sharp and without \"fit to page\" blurring. A laser " +
         "printer works best.\n" +
         "- Send PNG files as documents or files. Messaging apps that recompress pictures damage the symbols.",
 
