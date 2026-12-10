@@ -5,25 +5,29 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Straightens photos and scans of a printed chunk, then hands the corrected image to Cistercian.readChunks.
  * Works with any rotation (90-degree turns are tried automatically), perspective tilt and uneven lighting.
  * Needs one chunk per image, the whole page in view, and all four corner brackets visible.
+ * Tries the current page layout first, then the earlier (header row) layout.
  */
 object Scan {
     private const val PW = Cistercian.PAGE_W
     private const val PH = Cistercian.PAGE_H
+    private const val LW = Cistercian.LEGACY_W
+    private const val LH = Cistercian.LEGACY_H
     /** Distance of each bracket's centre of mass from the page edges, in reference pixels. */
     private const val CC = 12.277777777777779
-    private val REF: Array<DoubleArray> = arrayOf(
+
+    private fun refFor(w: Int, h: Int): Array<DoubleArray> = arrayOf(
         doubleArrayOf(CC, CC),
-        doubleArrayOf(PW - CC, CC),
-        doubleArrayOf(PW - CC, PH - CC),
-        doubleArrayOf(CC, PH - CC)
+        doubleArrayOf(w - CC, CC),
+        doubleArrayOf(w - CC, h - CC),
+        doubleArrayOf(CC, h - CC)
     )
 
     fun readChunksAuto(ctx: Context, uri: Uri): List<Chunk> {
@@ -32,7 +36,7 @@ object Scan {
         val w = bounds.outWidth
         val h = bounds.outHeight
         require(w > 0 && h > 0) { "Cannot read image" }
-        if (w == PW) {
+        if (w == PW || w == LW) {
             try {
                 return Cistercian.readChunks(loadBitmap(ctx, uri))
             } catch (e: Exception) {
@@ -98,23 +102,32 @@ object Scan {
             )
 
         // scale of the photo relative to the reference page, to pre-blur large photos before sampling
-        val span = max(hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]),
-            hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1]) / 1.5)
-        val g = span / (PW - 2 * CC)
+        var area = 0.0
+        for (i in 0 until 4) {
+            val a = pts[i]
+            val b = pts[(i + 1) % 4]
+            area += a[0] * b[1] - b[0] * a[1]
+        }
+        area = abs(area) / 2.0
+        val g = sqrt(area / ((PW - 2 * CC) * (PH - 2 * CC)))
         val pr = if (g >= 2.0) (g / 2).toInt() else 0
         val src: ByteArray = if (pr > 0) {
             ByteArray(w * h) { i -> boxMean(ii, w, h, i % w, i / w, pr).toInt().toByte() }
         } else gray
 
         var lastError: Exception? = null
-        for (k in 0 until 4) {
-            val photo = Array(4) { pts[(it + k) % 4] }
-            val hm = homography(REF, photo) ?: continue
-            val rect = rectify(src, w, h, hm)
-            try {
-                return Cistercian.readChunks(rect)
-            } catch (e: Exception) {
-                lastError = e
+        val layouts = arrayOf(intArrayOf(PW, PH), intArrayOf(LW, LH))
+        for (layout in layouts) {
+            val ref = refFor(layout[0], layout[1])
+            for (k in 0 until 4) {
+                val photo = Array(4) { pts[(it + k) % 4] }
+                val hm = homography(ref, photo) ?: continue
+                val rect = rectify(src, w, h, hm, layout[0], layout[1])
+                try {
+                    return Cistercian.readChunks(rect)
+                } catch (e: Exception) {
+                    lastError = e
+                }
             }
         }
         throw IllegalArgumentException(
@@ -161,7 +174,7 @@ object Scan {
             var qt = 0
             queue[qt++] = start
             visited[start] = true
-            var area = 0
+            var count = 0
             var sumX = 0.0
             var sumY = 0.0
             var minX = sw
@@ -172,7 +185,7 @@ object Scan {
                 val p = queue[qh++]
                 val cx = p % sw
                 val cy = p / sw
-                area++
+                count++
                 sumX += cx
                 sumY += cy
                 if (cx < minX) minX = cx
@@ -192,12 +205,12 @@ object Scan {
                 }
             }
             if (minX == 0 || minY == 0 || maxX == sw - 1 || maxY == sh - 1) continue
-            if (area < 12) continue
+            if (count < 12) continue
             val bw = maxX - minX + 1
             val bh = maxY - minY + 1
-            val fill = area.toDouble() / (bw.toDouble() * bh)
+            val fill = count.toDouble() / (bw.toDouble() * bh)
             if (fill < 0.18 || bw.toDouble() / bh > 5.0 || bh.toDouble() / bw > 5.0) continue
-            cands.add(doubleArrayOf((sumX / area + 0.5) * fx, (sumY / area + 0.5) * fy))
+            cands.add(doubleArrayOf((sumX / count + 0.5) * fx, (sumY / count + 0.5) * fy))
         }
         if (cands.size < 4) return null
         val tl = cands.minByOrNull { it[0] + it[1] }!!
@@ -241,13 +254,13 @@ object Scan {
     }
 
     // ---------- warp, flatten lighting, binarise ----------
-    private fun rectify(src: ByteArray, w: Int, h: Int, hm: DoubleArray): Bitmap {
-        val warped = ByteArray(PW * PH)
+    private fun rectify(src: ByteArray, w: Int, h: Int, hm: DoubleArray, tw: Int, th: Int): Bitmap {
+        val warped = ByteArray(tw * th)
         val maxU = w - 1.001
         val maxV = h - 1.001
-        for (y in 0 until PH) {
+        for (y in 0 until th) {
             val ys = y + 0.5
-            for (x in 0 until PW) {
+            for (x in 0 until tw) {
                 val xs = x + 0.5
                 val den = hm[6] * xs + hm[7] * ys + 1.0
                 var u = (hm[0] * xs + hm[1] * ys + hm[2]) / den - 0.5
@@ -264,23 +277,23 @@ object Scan {
                 val c = src[i + w].toInt() and 255
                 val d = src[i + w + 1].toInt() and 255
                 val value = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy
-                warped[y * PW + x] = (value + 0.5).toInt().toByte()
+                warped[y * tw + x] = (value + 0.5).toInt().toByte()
             }
         }
 
-        val wi = integral(warped, PW, PH)
-        val norm = IntArray(PW * PH)
+        val wi = integral(warped, tw, th)
+        val norm = IntArray(tw * th)
         val hist = IntArray(256)
-        for (y in 0 until PH) for (x in 0 until PW) {
-            val v = (warped[y * PW + x].toInt() and 255).toDouble()
-            val bg = boxMean(wi, PW, PH, x, y, 40)
+        for (y in 0 until th) for (x in 0 until tw) {
+            val v = (warped[y * tw + x].toInt() and 255).toDouble()
+            val bg = boxMean(wi, tw, th, x, y, 40)
             val n = (255.0 * v / (bg * 1.08 + 1.0)).toInt().coerceIn(0, 255)
-            norm[y * PW + x] = n
+            norm[y * tw + x] = n
             hist[n]++
         }
-        val th = otsu(hist, PW * PH).coerceIn(60, 200)
-        val pixels = IntArray(PW * PH) { if (norm[it] <= th) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
-        return Bitmap.createBitmap(pixels, PW, PH, Bitmap.Config.ARGB_8888)
+        val cut = otsu(hist, tw * th).coerceIn(60, 200)
+        val pixels = IntArray(tw * th) { if (norm[it] <= cut) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+        return Bitmap.createBitmap(pixels, tw, th, Bitmap.Config.ARGB_8888)
     }
 
     private fun otsu(hist: IntArray, total: Int): Int {

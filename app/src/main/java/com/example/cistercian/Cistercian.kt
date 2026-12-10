@@ -35,18 +35,24 @@ object Cistercian {
     const val CW = 100
     const val CH = 140
     const val M = 30
-    /** Chunk image: margin + 1 header row + 10 grid rows + margin. */
-    const val PAGE_W = COLS * CW + 2 * M
-    const val PAGE_H = 2 * M + (ROWS + 1) * CH
-    private const val HDR_CELLS = 7
+
+    /** Chunk image: margin + header column + 10 grid columns + margin; 10 rows high. */
+    const val PAGE_W = (COLS + 1) * CW + 2 * M
+    const val PAGE_H = ROWS * CH + 2 * M
+
+    /** Earlier layout (header ROW above the grid). Still readable. */
+    const val LEGACY_W = COLS * CW + 2 * M
+    const val LEGACY_H = 2 * M + (ROWS + 1) * CH
+
     private const val PAD = 64
     private const val ULT_PAD = 512
     private val BP = BigInteger.valueOf(ReedSolomon.P.toLong())
     private val rng = SecureRandom()
 
-    /** Header: [index-1, total-1, shares-1] + 4 parity symbols (fixes any 2 misread header cells). */
+    /** Header column: [index-1, total-1, shares-1] + 7 parity symbols = 10 cells (fixes any 3 misread cells). */
+    private val HDR = RsCodec(7, 3)
+    /** Earlier row headers: 7 cells (4 parity) and 6 cells (no share count). */
     private val HDR3 = RsCodec(4, 3)
-    /** Older header without the share count (kept so earlier chunk images still read). */
     private val HDR2 = RsCodec(4, 2)
 
     // Fill order within one 10x10 page: for each k, column k downward (rows k..9),
@@ -140,13 +146,13 @@ object Cistercian {
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
         drawMarks(c, PAGE_W, PAGE_H)
-        val hdr = HDR3.protect(intArrayOf(p, total - 1, shares - 1))
-        for (k in hdr.indices) drawAt(c, k, 0, hdr[k] + 1)
+        val hdr = HDR.protect(intArrayOf(p, total - 1, shares - 1))
+        for (k in hdr.indices) drawAt(c, 0, k, hdr[k] + 1)
         for (i in 0 until PER_PAGE) {
             val gi = p * PER_PAGE + i
             if (gi >= symbols.size) break
             val idx = ORDER[i]
-            drawAt(c, idx % COLS, 1 + idx / COLS, symbols[gi])
+            drawAt(c, 1 + idx % COLS, idx / COLS, symbols[gi])
         }
         return bmp
     }
@@ -203,37 +209,55 @@ object Cistercian {
         return Ink(ink, w, h)
     }
 
-    /** Returns [index, total, shares] or throws. Blank header cells are never valid (rejects empty pages). */
-    private fun readHeader(ink: Ink, oy0: Int): IntArray {
-        val raw = IntArray(HDR_CELLS) { ink.cell(M + it * CW, oy0 + M) }
-
-        fun attempt(cells: Int, rs: RsCodec): IntArray? {
-            if ((0 until cells).count { raw[it] == 0 } > 2) return null
-            val v = try {
-                rs.recover(IntArray(cells) { (raw[it] - 1).coerceIn(0, ReedSolomon.P - 1) })
-            } catch (e: Exception) {
-                return null
-            }
-            val idx = v[0] + 1
-            val total = v[1] + 1
-            val shares = if (v.size > 2) v[2] + 1 else 1
-            if (idx !in 1..total || shares < 1 || total % shares != 0) return null
-            return intArrayOf(idx, total, shares)
+    /** Corrects and validates a header. Blank cells are never valid, which rejects empty pages. */
+    private fun decodeHeader(raw: IntArray, cells: Int, rs: RsCodec, maxBlank: Int): IntArray? {
+        if ((0 until cells).count { raw[it] == 0 } > maxBlank) return null
+        val v = try {
+            rs.recover(IntArray(cells) { (raw[it] - 1).coerceIn(0, ReedSolomon.P - 1) })
+        } catch (e: Exception) {
+            return null
         }
+        val idx = v[0] + 1
+        val total = v[1] + 1
+        val shares = if (v.size > 2) v[2] + 1 else 1
+        if (idx !in 1..total || shares < 1 || total % shares != 0) return null
+        return intArrayOf(idx, total, shares)
+    }
 
-        return attempt(HDR_CELLS, HDR3) ?: attempt(HDR_CELLS - 1, HDR2)
-            ?: throw IllegalArgumentException("Could not read a chunk header. Is the image complete and clear?")
+    private const val HEADER_ERROR = "Could not read a chunk header. Is the image complete and clear?"
+
+    /** Current layout: header column at the left of the page. */
+    private fun readHeaderColumn(ink: Ink, oy0: Int): IntArray {
+        val raw = IntArray(ROWS) { ink.cell(M, oy0 + M + it * CH) }
+        return decodeHeader(raw, ROWS, HDR, 3) ?: throw IllegalArgumentException(HEADER_ERROR)
+    }
+
+    /** Earlier layout: header row above the grid. */
+    private fun readHeaderRow(ink: Ink, oy0: Int): IntArray {
+        val raw = IntArray(7) { ink.cell(M + it * CW, oy0 + M) }
+        return decodeHeader(raw, 7, HDR3, 2) ?: decodeHeader(raw, 6, HDR2, 2)
+            ?: throw IllegalArgumentException(HEADER_ERROR)
     }
 
     /** Reads every chunk found in one image (a single chunk, or several stacked vertically). */
     fun readChunks(bmp: Bitmap): List<Chunk> {
-        require(bmp.width == PAGE_W) { "Image width must be ${PAGE_W}px (use the original, unscaled PNG)" }
         val ink = inkOf(bmp)
+        val w = bmp.width
         val h = bmp.height
-        if (h % PAGE_H == 0 && h > 0) {
+        if (w == PAGE_W && h > 0 && h % PAGE_H == 0) {
             return (0 until h / PAGE_H).map { j ->
                 val oy0 = j * PAGE_H
-                val hd = readHeader(ink, oy0)
+                val hd = readHeaderColumn(ink, oy0)
+                val syms = IntArray(PER_PAGE)
+                for (r in 0 until ROWS) for (c in 0 until COLS)
+                    syms[INV[r * COLS + c]] = ink.cell(M + (1 + c) * CW, oy0 + M + r * CH)
+                Chunk(hd[0], hd[1], hd[2], syms)
+            }
+        }
+        if (w == LEGACY_W && h > 0 && h % LEGACY_H == 0) {
+            return (0 until h / LEGACY_H).map { j ->
+                val oy0 = j * LEGACY_H
+                val hd = readHeaderRow(ink, oy0)
                 val syms = IntArray(PER_PAGE)
                 for (r in 0 until ROWS) for (c in 0 until COLS)
                     syms[INV[r * COLS + c]] = ink.cell(M + c * CW, oy0 + M + (1 + r) * CH)
@@ -241,7 +265,7 @@ object Cistercian {
             }
         }
         // Oldest layout (no headers): grids stacked with one shared margin.
-        if (h > 2 * M && (h - 2 * M) % (ROWS * CH) == 0) {
+        if (w == LEGACY_W && h > 2 * M && (h - 2 * M) % (ROWS * CH) == 0) {
             val pages = (h - 2 * M) / (ROWS * CH)
             val out = IntArray(pages * PER_PAGE)
             for (row in 0 until pages * ROWS) for (col in 0 until COLS) {
