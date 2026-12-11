@@ -15,14 +15,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 private val HELP: List<Pair<String, String>> = listOf(
-    "What this app does" to
+    "What This App Does" to
         "Turns a typed message, or a small file, into pictures made of Cistercian numerals, the medieval " +
         "single-stem number symbols, and turns those pictures back into the original. The app has 9,999 " +
         "distinct symbols: 9,743 common English words, plus 256 byte values used to spell out any word that is " +
         "not on the list and any other character, such as digits, punctuation and accented letters.\n\n" +
         "Everything happens on your phone. Nothing is sent anywhere, and no passphrase or key is stored.",
 
-    "The three modes" to
+    "Three Modes" to
         "Secure: the content is compressed, then encrypted with AES-256-GCM using a key made from your " +
         "passphrase (scrypt). The pictures look like random symbols. Error-correction symbols let the app " +
         "still read a chunk if a few symbols are smudged or misread.\n\n" +
@@ -38,7 +38,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "correction, it handles text only, and a wrong passphrase gives gibberish instead of an error.\n\n" +
         "Choose the same mode when decoding that you used when encoding.",
 
-    "Text or file" to
+    "Text or File" to
         "In Secure and Ultimate, choose Text to type or paste a message, or File to pick a file from your " +
         "phone, such as a .txt note. This saves opening the file to copy and paste.\n\n" +
         "The app compresses the file before encrypting it. Plain text is packed with the word list when that " +
@@ -91,14 +91,14 @@ private val HELP: List<Pair<String, String>> = listOf(
         "If a chunk is missing, the app tells you which numbers are missing. Sheets must be the exact saved " +
         "PNG, not resized or photographed. Open files from decoding only if you trust where they came from.",
 
-    "Random shares" to
+    "Random Shares" to
         "In Secure and Ultimate, Random shares splits the encrypted data into 2 to 6 shares. Every chunk then " +
         "looks like random noise on its own, and even all shares but one reveal nothing at all. All shares are " +
         "needed to decode. The total image size grows by the number of shares. Keep a backup copy of each " +
         "share in a separate place, because losing one share means losing the message for good.\n\n" +
         "Files are labelled \"share X of N, chunk Y of Z\" when you save them.",
 
-    "Key card" to
+    "Key Card" to
         "A key card is a random 256-bit secret, available in both Secure and Ultimate. It is drawn as a " +
         "triangle of 36 symbols: 1 symbol on the top row, 2 on the next, and so on down to 8 on the bottom " +
         "row, all centred. This makes it look quite different from the square message chunks. When you " +
@@ -114,12 +114,12 @@ private val HELP: List<Pair<String, String>> = listOf(
         "- A loaded card does no harm to messages that did not use one.\n" +
         "- Key cards from earlier versions (square layout) still load.",
 
-    "Passphrase generator" to
+    "Passphrase Generator" to
         "Tools tab: choose 4 to 16 words and tap Generate. Each word adds about 13 bits of strength, so 8 " +
         "words gives about 106 bits. Write it down on paper. It is not saved anywhere and disappears when " +
         "the app closes.",
 
-    "Size limits" to
+    "Size Limits" to
         "The compressed content must fit in 65,535 bytes. For typed text that is roughly 29,000 words of " +
         "ordinary English. A file can be up to 2 MB before compression, but must compress to 65,535 bytes " +
         "or less.\n\n" +
@@ -127,7 +127,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "text takes about 16 chunks in Secure and 20 in Ultimate. A 5,000-word text takes about 80 and 100. " +
         "Shares multiply these counts. The app shows the chunk count after encoding.",
 
-    "Printing and scanning" to
+    "Printing and Scanning" to
         "You can decode from the saved PNG files, or from printed copies that you scan or photograph. The app " +
         "straightens photos automatically and corrects rotation, tilt and uneven lighting.\n" +
         "- Take one picture per chunk, with the whole page in view and all four corner brackets visible.\n" +
@@ -136,7 +136,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "printer works best.\n" +
         "- Send PNG files as documents or files. Messaging apps that recompress pictures damage the symbols.",
 
-    "Privacy and safety" to
+    "Privacy and Safety" to
         "- Screenshots are blocked inside the app.\n" +
         "- Saved images appear in your gallery and may be backed up to the cloud. Move them to a safe place " +
         "if that matters to you.\n" +
@@ -167,7 +167,7 @@ fun HelpScreen(onClose: () -> Unit) {
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Cistercian Cipher help", style = MaterialTheme.typography.headlineSmall)
+        Text("Cistercian Cipher v11", style = MaterialTheme.typography.headlineSmall)
         for ((title, body) in HELP) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(body)
