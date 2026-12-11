@@ -27,9 +27,11 @@ private val HELP: List<Pair<String, String>> = listOf(
         "passphrase (scrypt). The pictures look like random symbols. Error-correction symbols let the app " +
         "still read a chunk if a few symbols are smudged or misread.\n\n" +
         "Ultimate: the same idea with stronger protection. The key is made with Argon2id (128 MB of memory, " +
-        "3 passes), so each passphrase guess costs an attacker far more. You can also require a key card. " +
-        "Content is padded to hide its length, and error correction is stronger. It takes several seconds and " +
-        "about 128 MB of memory per encode or decode.\n\n" +
+        "3 passes), so each passphrase guess costs an attacker far more. Content is padded to hide its " +
+        "length, and error correction is stronger. It takes several seconds and about 128 MB of memory per " +
+        "encode or decode.\n\n" +
+        "Both Secure and Ultimate can also require a key card and can split the result into random shares " +
+        "(see below). Visible words offers neither.\n\n" +
         "Visible words: each word gets its own symbol, so the picture can be read word-for-word by anyone with " +
         "the app. An optional passphrase shuffles which symbol means which word. This is a substitution code " +
         "that frequency analysis can break, so do not use it for anything sensitive. It has no error " +
@@ -50,15 +52,24 @@ private val HELP: List<Pair<String, String>> = listOf(
         "1. Open the Encode tab and choose a mode.\n" +
         "2. Enter a passphrase twice. It is required in Secure and Ultimate. Use long random words or a " +
         "generated passphrase (see Tools).\n" +
-        "3. Optional: set Random shares (see below). In Ultimate you can also tick \"Also require key card\".\n" +
+        "3. Optional, in Secure and Ultimate: tick \"Also require key card\" (see Key card) and set Random " +
+        "shares (see below).\n" +
         "4. Type your message, or choose File and pick a file.\n" +
         "5. Tap Encode. Use Prev and Next, or swipe the picture left or right, to preview the chunks one at " +
         "a time.\n" +
-        "6. Save the chunks. \"Save all chunk PNGs\" puts the files in Pictures/CistercianCipher. \"Save as " +
-        "ZIP\" asks where to store one ZIP archive that holds every chunk. Chunks are drawn and saved one at " +
-        "a time, so long messages do not exhaust memory.\n\n" +
-        "A ZIP only bundles the pictures. It adds no protection, and to decode you must extract it first and " +
-        "add the PNG files.",
+        "6. Save the chunks in the way that suits you (see Saving below). Chunks are drawn and saved one at " +
+        "a time, so long messages do not exhaust memory.",
+
+    "Saving" to
+        "Three ways to save, all into the same set of chunks:\n" +
+        "- Save all chunk PNGs: one picture file per chunk, in Pictures/CistercianCipher.\n" +
+        "- Save as ZIP: asks where to store one ZIP archive holding every chunk picture.\n" +
+        "- Save as one PNG (sheet): puts the chunks in one picture, arranged in a grid that is as close to " +
+        "square as possible, with any empty cells left white. With random shares on, you get one sheet per " +
+        "share. A sheet holds at most 25 chunks, so longer sets are split into several similar-sized sheets.\n\n" +
+        "A ZIP or a sheet only bundles the pictures. It adds no protection, because the security comes from " +
+        "the encryption. Sheets are for storing and sharing as files. To print and photograph chunks, save " +
+        "them separately, because the photo reader needs one chunk per picture.",
 
     "Chunks" to
         "The picture is split into chunks. Each chunk is a grid of 10 columns by 10 rows with corner brackets, " +
@@ -71,12 +82,14 @@ private val HELP: List<Pair<String, String>> = listOf(
 
     "Decoding" to
         "1. Open the Decode tab and choose the same mode you used to encode.\n" +
-        "2. Tap \"Add chunk image(s) or photos\" and select every chunk. You can add them in several batches " +
-        "and in any order.\n" +
-        "3. Enter the passphrase and tap Decode.\n" +
-        "4. A text message appears on screen. For a file, tap \"Save file\" and choose where to store it.\n\n" +
-        "If a chunk is missing, the app tells you which numbers are missing. Open files from decoding only " +
-        "if you trust where they came from.",
+        "2. If the message required a key card, load it first in Tools.\n" +
+        "3. Add the chunks. \"Add chunk image(s), sheets or photos\" takes chunk pictures, combined sheets and " +
+        "photos. \"Add chunks from a ZIP\" reads the chunk pictures inside a ZIP archive without extracting " +
+        "it. You can mix both, add them in several batches, and use any order.\n" +
+        "4. Enter the passphrase and tap Decode.\n" +
+        "5. A text message appears on screen. For a file, tap \"Save file\" and choose where to store it.\n\n" +
+        "If a chunk is missing, the app tells you which numbers are missing. Sheets must be the exact saved " +
+        "PNG, not resized or photographed. Open files from decoding only if you trust where they came from.",
 
     "Random shares" to
         "In Secure and Ultimate, Random shares splits the encrypted data into 2 to 6 shares. Every chunk then " +
@@ -85,16 +98,20 @@ private val HELP: List<Pair<String, String>> = listOf(
         "share in a separate place, because losing one share means losing the message for good.\n\n" +
         "Files are labelled \"share X of N, chunk Y of Z\" when you save them.",
 
-    "Key card (Ultimate)" to
-        "A key card is a random 256-bit secret. It is drawn as a triangle of 36 symbols: 1 symbol on the top " +
-        "row, 2 on the next, and so on down to 8 on the bottom row, all centred. This makes it look quite " +
-        "different from the square message chunks. When you require a key card, decoding needs both the " +
-        "passphrase and the key card.\n" +
-        "- Tools tab: \"Create new key card\", then \"Save key card PNG\".\n" +
+    "Key card" to
+        "A key card is a random 256-bit secret, available in both Secure and Ultimate. It is drawn as a " +
+        "triangle of 36 symbols: 1 symbol on the top row, 2 on the next, and so on down to 8 on the bottom " +
+        "row, all centred. This makes it look quite different from the square message chunks. When you " +
+        "require one, decoding needs both the passphrase and the key card.\n" +
+        "- Tools tab: \"Create new key card\", then \"Save key card PNG\". Create it before encoding, because " +
+        "the Also require key card option needs a card in memory.\n" +
         "- Store the card separately from your messages. If you lose it, messages that need it cannot be " +
         "decoded, and there is no way to recover them.\n" +
         "- The app keeps the card in memory only. After closing the app, use \"Load key card image or " +
         "photo\" to load it again. Photos of a printed card are straightened automatically.\n" +
+        "- Ultimate messages tell the app that a card is needed. Secure messages do not, so a Secure message " +
+        "that needs its card fails with the usual wrong passphrase message until the card is loaded.\n" +
+        "- A loaded card does no harm to messages that did not use one.\n" +
         "- Key cards from earlier versions (square layout) still load.",
 
     "Passphrase generator" to
@@ -132,12 +149,13 @@ private val HELP: List<Pair<String, String>> = listOf(
 
     "Troubleshooting" to
         "\"Wrong passphrase or damaged image\": check the mode, the passphrase, and whether the images are " +
-        "clear and complete.\n\n" +
+        "clear and complete. If the message used a key card, load it in Tools and try again.\n\n" +
         "\"Missing chunk(s)\": add the numbered chunks it lists.\n\n" +
         "\"Different messages\": the images come from more than one message.\n\n" +
         "\"Could not find the four corner brackets\": retake the picture with the whole page in view, on a " +
         "plain background, in good light.\n\n" +
-        "\"Needs its key card\": load the key card in Tools, then decode again.\n\n" +
+        "\"No readable chunk images found in that ZIP\": the ZIP holds no chunk pictures the app can read.\n\n" +
+        "\"Needs its key card\": load the key card in Tools, then decode again (Ultimate messages only).\n\n" +
         "\"File too large\": the file does not compress to 65,535 bytes. Use a shorter or more compressible " +
         "file.\n\n" +
         "Memory error in Ultimate mode: close other apps and try again."

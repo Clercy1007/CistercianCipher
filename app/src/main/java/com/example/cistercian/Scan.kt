@@ -3,7 +3,12 @@ package com.example.cistercian
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import android.net.Uri
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.zip.ZipInputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -12,10 +17,10 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Straightens photos and scans of a printed chunk or key card, then hands the corrected image to
- * Cistercian.readChunks. Works with any rotation (90-degree turns are tried automatically), perspective
- * tilt and uneven lighting. Needs one page per image, the whole page in view, and all four corner
- * brackets visible. Page layouts are tried in order of how well their shape matches the photo.
+ * Reads chunk pictures from files, ZIP archives, combined sheets, and photos or scans of printed pages.
+ * Photos are straightened first: any rotation (90-degree turns are tried automatically), perspective
+ * tilt and uneven lighting are handled. A photo needs one page per image, the whole page in view, and
+ * all four corner brackets visible. Page layouts are tried in order of how well their shape matches.
  */
 object Scan {
     private const val PW = Cistercian.PAGE_W
@@ -27,6 +32,11 @@ object Scan {
     /** Distance of each bracket's centre of mass from the page edges, in reference pixels. */
     private const val CC = 12.277777777777779
 
+    private const val MAX_IMAGE_BYTES = 80_000_000
+    private const val MAX_ZIP_ENTRY = 60_000_000
+    private const val MAX_ZIP_TOTAL = 400_000_000L
+    private const val MAX_ZIP_ENTRIES = 2000
+
     private fun refFor(w: Int, h: Int): Array<DoubleArray> = arrayOf(
         doubleArrayOf(CC, CC),
         doubleArrayOf(w - CC, CC),
@@ -34,15 +44,76 @@ object Scan {
         doubleArrayOf(CC, h - CC)
     )
 
+    private fun readStream(s: InputStream, limit: Int, message: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(65536)
+        var total = 0
+        while (true) {
+            val n = s.read(buf)
+            if (n < 0) break
+            total += n
+            require(total <= limit) { message }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** Reads the chunks in one image file: a chunk picture, a combined sheet, a key card, or a photo. */
     fun readChunksAuto(ctx: Context, uri: Uri): List<Chunk> {
+        val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot read image")
+        val data = input.use { readStream(it, MAX_IMAGE_BYTES, "The image file is too large") }
+        return readChunksBytes(data)
+    }
+
+    /** Reads every readable chunk image inside a ZIP archive. Non-image files and folders are ignored. */
+    fun readChunksFromZip(ctx: Context, uri: Uri): List<Chunk> {
+        val out = ArrayList<Chunk>()
+        var entries = 0
+        var total = 0L
+        val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open the ZIP")
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                val e = zip.nextEntry ?: break
+                if (e.isDirectory) continue
+                val name = e.name.substringAfterLast('/').lowercase()
+                val isImage = name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".webp")
+                if (name.startsWith(".") || !isImage) continue
+                entries++
+                require(entries <= MAX_ZIP_ENTRIES) { "The ZIP holds too many images" }
+                val bytes = readStream(zip, MAX_ZIP_ENTRY, "An image in the ZIP is too large")
+                total += bytes.size
+                require(total <= MAX_ZIP_TOTAL) { "The ZIP is too large" }
+                try {
+                    out.addAll(readChunksBytes(bytes))
+                } catch (ex: Exception) {
+                    // not a chunk picture, or damaged: any gap is reported as a missing chunk later
+                }
+            }
+        }
+        require(out.isNotEmpty()) { "No readable chunk images found in that ZIP" }
+        return out
+    }
+
+    fun readChunksBytes(data: ByteArray): List<Chunk> {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         val w = bounds.outWidth
         val h = bounds.outHeight
         require(w > 0 && h > 0) { "Cannot read image" }
+
+        // combined sheet: a grid of whole chunk pictures
+        if (w % PW == 0 && h % PH == 0 && (w > PW || h > PH)) {
+            val sheet = readSheet(data, w, h)
+            if (sheet.isNotEmpty()) return sheet
+        }
         if (w == PW || w == LW || w == TW) {
             try {
-                return Cistercian.readChunks(loadBitmap(ctx, uri))
+                val opts = BitmapFactory.Options().apply {
+                    inScaled = false
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+                if (bmp != null) return Cistercian.readChunks(bmp)
             } catch (e: Exception) {
                 // not a clean original; fall through to straightening
             }
@@ -53,9 +124,36 @@ object Scan {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bmp = ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, opts) }
-            ?: error("Cannot read image")
+        val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: error("Cannot read image")
         return straighten(bmp)
+    }
+
+    /** Reads a sheet one strip of chunks at a time; blank filler cells are skipped. */
+    @Suppress("DEPRECATION")
+    private fun readSheet(data: ByteArray, w: Int, h: Int): List<Chunk> {
+        val cols = w / PW
+        val rows = h / PH
+        val dec = BitmapRegionDecoder.newInstance(data, 0, data.size, false) ?: return emptyList()
+        val out = ArrayList<Chunk>()
+        try {
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            for (r in 0 until rows) {
+                val band = dec.decodeRegion(Rect(0, r * PH, w, (r + 1) * PH), opts) ?: continue
+                for (c in 0 until cols) {
+                    val tile = Bitmap.createBitmap(band, c * PW, 0, PW, PH)
+                    try {
+                        out.addAll(Cistercian.readChunks(tile))
+                    } catch (e: Exception) {
+                        // blank filler cell, or a damaged chunk (reported as missing later)
+                    }
+                    tile.recycle()
+                }
+                band.recycle()
+            }
+        } finally {
+            dec.recycle()
+        }
+        return out
     }
 
     // ---------- integral images ----------

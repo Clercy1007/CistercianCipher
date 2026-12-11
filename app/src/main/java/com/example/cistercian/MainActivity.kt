@@ -154,7 +154,7 @@ fun ModePicker(mode: Mode, onChange: (Mode) -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = mode == Mode.ULTIMATE, onClick = { onChange(Mode.ULTIMATE) })
-            Text("Ultimate: stronger key stretching, optional key card, extra error correction (slower)")
+            Text("Ultimate: stronger key stretching, extra error correction (slower)")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = mode == Mode.VISIBLE, onClick = { onChange(Mode.VISIBLE) })
@@ -225,7 +225,7 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
     var saving by remember { mutableStateOf(false) }
     val visible = form.mode == Mode.VISIBLE
     val fileMode = form.isFile && !visible
-    val needCard = form.mode == Mode.ULTIMATE && form.useCard
+    val needCard = !visible && form.useCard
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             val (nm, sz) = describeFile(ctx, u)
@@ -260,16 +260,17 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
         if (!visible && generated.isNotEmpty()) {
             Button(onClick = { form.pass = generated; form.pass2 = generated }) { Text("Use generated passphrase") }
         }
-        if (form.mode == Mode.ULTIMATE) {
+        if (!visible) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = form.useCard, onCheckedChange = { form.useCard = it })
                 Text("Also require key card")
             }
             if (needCard) {
-                Text(if (cardKey == null) "No key card loaded. Create or load one in the Tools tab." else "Key card loaded.")
+                Text(
+                    if (cardKey == null) "No key card loaded. Create or load one in the Tools tab."
+                    else "Key card loaded. Decoding will need this same card as well as the passphrase."
+                )
             }
-        }
-        if (!visible) {
             Text("Random shares: ${if (form.shares == 1) "off" else form.shares.toString()}")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { if (form.shares > 1) form.shares-- }) { Text("-") }
@@ -328,13 +329,13 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                                 val syms = if (asFile) {
                                     val data = readLimited(ctx, uri!!, FileCodec.MAX_INPUT)
                                     when (m) {
-                                        Mode.SECURE -> Cistercian.encodeFile(p, fname, data, n)
+                                        Mode.SECURE -> Cistercian.encodeFile(p, fname, data, card, n)
                                         Mode.ULTIMATE -> Cistercian.encodeUltimateFile(p, fname, data, card, n)
                                         Mode.VISIBLE -> error("Files need Secure or Ultimate mode")
                                     }
                                 } else {
                                     when (m) {
-                                        Mode.SECURE -> Cistercian.encodeMessage(p, t, n)
+                                        Mode.SECURE -> Cistercian.encodeMessage(p, t, card, n)
                                         Mode.ULTIMATE -> Cistercian.encodeUltimate(p, t, card, n)
                                         Mode.VISIBLE -> WordCodec.encodeVisible(t, p)
                                     }
@@ -347,6 +348,7 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                             result = it
                             status = "Done: ${it.count} chunk(s)" + (if (n > 1) " in $n shares" else "") +
                                 ". Every chunk is needed to decode." +
+                                (if (card != null) " Keep the key card safe: decoding needs it." else "") +
                                 (if (it.count > 60) " That is a lot of pages; a shorter input needs fewer." else "")
                         }.onFailure { status = it.message ?: "Error" }
                     }
@@ -375,6 +377,27 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                 enabled = !saving,
                 onClick = { zipSaver.launch("cipher_${System.currentTimeMillis()}.zip") }
             ) { Text("Save as ZIP") }
+            Button(
+                enabled = !saving,
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        val msg = withContext(Dispatchers.IO) {
+                            saveSheets(ctx, r.symbols, r.shares, "cipher") { done, total ->
+                                status = "Drawing $done of $total onto the sheet..."
+                            }
+                        }
+                        saving = false
+                        status = msg
+                    }
+                }
+            ) { Text("Save as one PNG (sheet)") }
+            Text(
+                "A sheet puts the chunks in one near-square picture" +
+                    (if (r.shares > 1) ", one sheet per share" else "") +
+                    (if (r.count > Sheet.MAX_TILES) ". Long sets are split into several sheets" else "") +
+                    ". Decode reads sheets directly from the saved PNG."
+            )
             ChunkPreview(r)
         }
         Text(status)
@@ -388,11 +411,15 @@ fun DecodeScreen(cardKey: ByteArray?) {
     var mode by remember { mutableStateOf(Mode.SECURE) }
     var pass by remember { mutableStateOf("") }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var zips by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var result by remember { mutableStateOf("") }
     var decodedFile by remember { mutableStateOf<Decoded.File?>(null) }
     var busy by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { list ->
         uris = (uris + list).distinct()
+    }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
+        zips = (zips + list).distinct()
     }
     val saver = rememberLauncherForActivityResult(CreateAnyDocument()) { u ->
         val f = decodedFile
@@ -410,33 +437,42 @@ fun DecodeScreen(cardKey: ByteArray?) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ModePicker(mode) { mode = it }
-        if (mode == Mode.ULTIMATE) {
-            Text(if (cardKey == null) "No key card loaded (only needed if the message used one)." else "Key card loaded.")
+        if (mode != Mode.VISIBLE) {
+            Text(
+                if (cardKey == null) "No key card loaded (only needed if the message required one)."
+                else "Key card loaded."
+            )
         }
-        Button(onClick = { picker.launch("image/*") }) { Text("Add chunk image(s) or photos") }
+        Button(onClick = { picker.launch("image/*") }) { Text("Add chunk image(s), sheets or photos") }
+        Button(onClick = { zipPicker.launch(arrayOf("*/*")) }) { Text("Add chunks from a ZIP") }
         Text(
-            "${uris.size} image file(s) selected. Add every chunk (and every share), in any order. " +
-                "Photos and scans are straightened automatically: one whole chunk per picture, " +
-                "all four corner brackets visible, plain background, good light. " +
-                "If your chunks are in a ZIP, extract it first."
+            "${uris.size} image file(s) and ${zips.size} ZIP file(s) selected. Add every chunk (and every share), " +
+                "in any order. Combined sheets and ZIP archives are read directly. Photos and scans are " +
+                "straightened automatically: one whole chunk per picture, all four corner brackets visible, " +
+                "plain background, good light."
         )
-        Button(enabled = uris.isNotEmpty(), onClick = { uris = emptyList() }) { Text("Clear images") }
+        Button(enabled = uris.isNotEmpty() || zips.isNotEmpty(), onClick = { uris = emptyList(); zips = emptyList() }) {
+            Text("Clear selection")
+        }
         PassField(pass, { pass = it }, if (mode == Mode.VISIBLE) "Passphrase (blank if none was used)" else "Passphrase")
         Button(
-            enabled = !busy && uris.isNotEmpty() && (mode == Mode.VISIBLE || pass.isNotEmpty()),
+            enabled = !busy && (uris.isNotEmpty() || zips.isNotEmpty()) && (mode == Mode.VISIBLE || pass.isNotEmpty()),
             onClick = {
                 busy = true
                 result = "Decoding..."
                 decodedFile = null
                 val m = mode
                 val files = uris
+                val zipFiles = zips
                 scope.launch {
                     val r = withContext(Dispatchers.Default) {
                         runCatching {
-                            val found = files.flatMap { Scan.readChunksAuto(ctx, it) }
+                            val found = ArrayList<Chunk>()
+                            for (u in files) found.addAll(Scan.readChunksAuto(ctx, u))
+                            for (z in zipFiles) found.addAll(Scan.readChunksFromZip(ctx, z))
                             val a = Cistercian.assemble(found)
                             when (m) {
-                                Mode.SECURE -> Cistercian.decodeMessage(a, pass)
+                                Mode.SECURE -> Cistercian.decodeMessage(a, pass, cardKey)
                                 Mode.ULTIMATE -> Cistercian.decodeUltimate(a, pass, cardKey)
                                 Mode.VISIBLE -> Decoded.Text(WordCodec.decodeVisible(a.symbols, pass))
                             }
@@ -513,7 +549,7 @@ fun ToolsScreen(
             Text("Write it down on paper. It is not saved, and it disappears when the app closes.")
         }
 
-        Text("Key card (second secret, kept in memory only)")
+        Text("Key card (second secret for Secure and Ultimate, kept in memory only)")
         Button(onClick = {
             val k = Cistercian.newCardKey()
             setCard(k)
@@ -587,13 +623,27 @@ private fun chunkFileName(prefix: String, stamp: Long, i: Int, count: Int, share
     }
 }
 
-private fun saveBitmap(ctx: Context, bmp: Bitmap, name: String) {
+private fun sheetFileName(prefix: String, stamp: Long, p: Sheet.SheetPlan, shares: Int): String {
+    val sb = StringBuilder("${prefix}_$stamp")
+    if (shares > 1) {
+        sb.append("_share_${(p.share + 1).toString().padStart(2, '0')}_of_${shares.toString().padStart(2, '0')}")
+    }
+    if (p.sheetsInShare > 1) sb.append("_sheet_${p.sheetInShare + 1}_of_${p.sheetsInShare}")
+    if (shares == 1 && p.sheetsInShare == 1) sb.append("_sheet")
+    return sb.append(".png").toString()
+}
+
+private fun newImageUri(ctx: Context, name: String): Uri {
     val v = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CistercianCipher")
     }
-    val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+    return ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+}
+
+private fun saveBitmap(ctx: Context, bmp: Bitmap, name: String) {
+    val u = newImageUri(ctx, name)
     ctx.contentResolver.openOutputStream(u)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
@@ -627,6 +677,32 @@ fun saveAllChunks(
     "Saved $total file(s) to Pictures/CistercianCipher"
 } catch (e: Exception) {
     "Save failed: ${e.message}"
+}
+
+/** Saves the chunks as near-square sheet PNG(s), one sheet per share, written strip by strip. */
+fun saveSheets(
+    ctx: Context,
+    symbols: List<Int>,
+    shares: Int,
+    prefix: String,
+    onProgress: (Int, Int) -> Unit
+): String = try {
+    val stamp = System.currentTimeMillis()
+    val total = Cistercian.chunkCount(symbols)
+    val plans = Sheet.plan(total, shares)
+    var done = 0
+    for (p in plans) {
+        val u = newImageUri(ctx, sheetFileName(prefix, stamp, p, shares))
+        ctx.contentResolver.openOutputStream(u)!!.buffered().use { out ->
+            Sheet.write(out, symbols, shares, total, p) {
+                done++
+                onProgress(done, total)
+            }
+        }
+    }
+    "Saved ${plans.size} sheet PNG(s) to Pictures/CistercianCipher"
+} catch (e: Exception) {
+    "Sheet save failed: ${e.message}"
 }
 
 /** Writes every chunk PNG into one ZIP at [uri], one chunk at a time. PNGs are already compressed, so the ZIP only stores them. */

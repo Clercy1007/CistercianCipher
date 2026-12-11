@@ -404,17 +404,24 @@ object Cistercian {
         if (file) "File too large: after compression it is $size bytes; the limit is 65,535 bytes" else "Message too long"
 
     // =====================================================================
-    // SECURE mode: packed bytes -> AES-256-GCM (scrypt key) -> base 9973 -> RS(16) -> full chunks.
-    // Authenticated type tag (AAD): 1 = text message, 4 = file.
+    // SECURE mode: packed bytes -> AES-256-GCM (scrypt key, optionally mixed with a key card)
+    // -> base 9973 -> RS(16) -> full chunks.
+    // Authenticated type tag (AAD): 1 = text, 4 = file, 2 = text + key card, 5 = file + key card.
     // =====================================================================
     private fun key(pass: String, salt: ByteArray): ByteArray =
         SCrypt.generate(pass.toByteArray(Charsets.UTF_8), salt, 1 shl 17, 8, 1, 32)
 
-    private fun secureSeal(pass: String, t: ByteArray, file: Boolean, shares: Int): List<Int> {
+    /** Mixes the key card into the passphrase key. Only used when a card is required. */
+    private fun mixCard(baseKey: ByteArray, card: ByteArray): ByteArray =
+        hmac(card, baseKey + "cistercian-secure-v1 key card".toByteArray(Charsets.UTF_8))
+
+    private fun secureSeal(pass: String, t: ByteArray, card: ByteArray?, file: Boolean, shares: Int): List<Int> {
         require(t.size <= 65535) { tooBig(file, t.size) }
-        val aad = byteArrayOf((if (file) 4 else 1).toByte())
+        val tag = (if (file) 4 else 1) + (if (card != null) 1 else 0)
+        val aad = byteArrayOf(tag.toByte())
         val salt = ByteArray(16).also { rng.nextBytes(it) }
-        val k = key(pass, salt)
+        val base0 = key(pass, salt)
+        val k = if (card != null) mixCard(base0, card) else base0
         val len = 2 + t.size
         val base = len + (PAD - len % PAD) % PAD
         for (extra in 0 until 600) {
@@ -434,13 +441,13 @@ object Cistercian {
         throw IllegalStateException("Could not align padding to the grid")
     }
 
-    fun encodeMessage(pass: String, text: String, shares: Int = 1): List<Int> =
-        secureSeal(pass, WordCodec.pack(WordCodec.tokenize(text)), false, shares)
+    fun encodeMessage(pass: String, text: String, card: ByteArray? = null, shares: Int = 1): List<Int> =
+        secureSeal(pass, WordCodec.pack(WordCodec.tokenize(text)), card, false, shares)
 
-    fun encodeFile(pass: String, name: String, data: ByteArray, shares: Int = 1): List<Int> =
-        secureSeal(pass, FileCodec.build(name, data), true, shares)
+    fun encodeFile(pass: String, name: String, data: ByteArray, card: ByteArray? = null, shares: Int = 1): List<Int> =
+        secureSeal(pass, FileCodec.build(name, data), card, true, shares)
 
-    fun decodeMessage(a: Assembled, pass: String): Decoded {
+    fun decodeMessage(a: Assembled, pass: String, card: ByteArray? = null): Decoded {
         val symbols = unshare(a.symbols, a.shares, ReedSolomon.STD)
         val keys = HashMap<List<Byte>, ByteArray>()
         for (extra in 0..9) {
@@ -449,8 +456,10 @@ object Cistercian {
                 if (blob.size < 28 + 16 + 2) continue
                 val salt = blob.copyOfRange(0, 16)
                 val nonce = blob.copyOfRange(16, 28)
-                val k = keys.getOrPut(salt.toList()) { key(pass, salt) }
-                for (kind in intArrayOf(1, 4)) {
+                val baseKey = keys.getOrPut(salt.toList()) { key(pass, salt) }
+                val cardKey = if (card != null) mixCard(baseKey, card) else null
+                for (kind in intArrayOf(1, 4, 2, 5)) {
+                    val k = (if (kind == 2 || kind == 5) cardKey else baseKey) ?: continue
                     val p: ByteArray = (try {
                         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
@@ -461,14 +470,17 @@ object Cistercian {
                     }) ?: continue
                     val n = ((p[0].toInt() and 255) shl 8) or (p[1].toInt() and 255)
                     val body = p.copyOfRange(2, 2 + n)
-                    return if (kind == 4) FileCodec.parse(body)
+                    return if (kind == 4 || kind == 5) FileCodec.parse(body)
                     else Decoded.Text(WordCodec.detokenize(WordCodec.unpack(body)))
                 }
             } catch (e: Exception) {
                 // try next trailing-length guess
             }
         }
-        throw IllegalArgumentException("Could not decode: wrong passphrase or damaged image")
+        throw IllegalArgumentException(
+            "Could not decode: wrong passphrase or damaged image. " +
+                if (card == null) "If a key card was required, load it in the Tools tab first." else "Check that this is the right key card."
+        )
     }
 
     // =====================================================================
