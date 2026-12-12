@@ -63,7 +63,7 @@ import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-enum class Mode { SECURE, ULTIMATE, VISIBLE }
+enum class Mode { SECURE, ULTIMATE, VISIBLE, PUZZLE }
 
 class EncodeForm {
     var mode by mutableStateOf(Mode.SECURE)
@@ -132,6 +132,9 @@ fun App() {
     }
 }
 
+/** Visible words and Puzzle are the lower-security modes: optional passphrase, no key card, shares or files. */
+private fun isSimple(m: Mode) = m == Mode.VISIBLE || m == Mode.PUZZLE
+
 @Composable
 fun PassField(value: String, onChange: (String) -> Unit, label: String) {
     OutlinedTextField(
@@ -143,6 +146,12 @@ fun PassField(value: String, onChange: (String) -> Unit, label: String) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+private fun passLabel(m: Mode) = when (m) {
+    Mode.VISIBLE -> "Passphrase (optional, shuffles symbols)"
+    Mode.PUZZLE -> "Passphrase (optional; blank means anyone with the app can read it)"
+    else -> "Passphrase"
 }
 
 @Composable
@@ -160,10 +169,21 @@ fun ModePicker(mode: Mode, onChange: (Mode) -> Unit) {
             RadioButton(selected = mode == Mode.VISIBLE, onClick = { onChange(Mode.VISIBLE) })
             Text("Visible words: lower security")
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = mode == Mode.PUZZLE, onClick = { onChange(Mode.PUZZLE) })
+            Text("Puzzle: character cipher, lower security")
+        }
         if (mode == Mode.VISIBLE) {
             Text(
                 "Each word has its own symbol. This is a substitution code and can be broken " +
                     "by frequency analysis. Use Secure or Ultimate for anything sensitive."
+            )
+        }
+        if (mode == Mode.PUZZLE) {
+            Text(
+                "Every character is written as one of many different symbols, picked at random, so no symbol " +
+                    "pattern gives it away. It is a puzzle cipher, not encryption. Text only. " +
+                    "Use Secure or Ultimate for anything sensitive."
             )
         }
         if (mode == Mode.ULTIMATE) {
@@ -223,9 +243,9 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    val visible = form.mode == Mode.VISIBLE
-    val fileMode = form.isFile && !visible
-    val needCard = !visible && form.useCard
+    val simple = isSimple(form.mode)
+    val fileMode = form.isFile && !simple
+    val needCard = !simple && form.useCard
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             val (nm, sz) = describeFile(ctx, u)
@@ -255,12 +275,12 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ModePicker(form.mode) { form.mode = it }
-        PassField(form.pass, { form.pass = it }, if (visible) "Passphrase (optional, shuffles symbols)" else "Passphrase")
-        if (!visible || form.pass.isNotEmpty()) PassField(form.pass2, { form.pass2 = it }, "Repeat passphrase")
-        if (!visible && generated.isNotEmpty()) {
+        PassField(form.pass, { form.pass = it }, passLabel(form.mode))
+        if (!simple || form.pass.isNotEmpty()) PassField(form.pass2, { form.pass2 = it }, "Repeat passphrase")
+        if (!simple && generated.isNotEmpty()) {
             Button(onClick = { form.pass = generated; form.pass2 = generated }) { Text("Use generated passphrase") }
         }
-        if (!visible) {
+        if (!simple) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = form.useCard, onCheckedChange = { form.useCard = it })
                 Text("Also require key card")
@@ -307,9 +327,9 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
         }
         val ready = if (fileMode) form.fileUri != null else form.msg.isNotEmpty()
         Button(
-            enabled = !busy && ready && (visible || form.pass.isNotEmpty()) && (!needCard || cardKey != null),
+            enabled = !busy && ready && (simple || form.pass.isNotEmpty()) && (!needCard || cardKey != null),
             onClick = {
-                if (form.pass != form.pass2 && (!visible || form.pass.isNotEmpty())) {
+                if (form.pass != form.pass2 && (!simple || form.pass.isNotEmpty())) {
                     status = "Passphrases differ"
                 } else {
                     busy = true
@@ -318,7 +338,7 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                     val m = form.mode
                     val p = form.pass
                     val t = form.msg
-                    val n = if (visible) 1 else form.shares
+                    val n = if (simple) 1 else form.shares
                     val card = if (needCard) cardKey else null
                     val asFile = fileMode
                     val uri = form.fileUri
@@ -331,13 +351,14 @@ fun EncodeScreen(form: EncodeForm, cardKey: ByteArray?, generated: String) {
                                     when (m) {
                                         Mode.SECURE -> Cistercian.encodeFile(p, fname, data, card, n)
                                         Mode.ULTIMATE -> Cistercian.encodeUltimateFile(p, fname, data, card, n)
-                                        Mode.VISIBLE -> error("Files need Secure or Ultimate mode")
+                                        Mode.VISIBLE, Mode.PUZZLE -> error("Files need Secure or Ultimate mode")
                                     }
                                 } else {
                                     when (m) {
                                         Mode.SECURE -> Cistercian.encodeMessage(p, t, card, n)
                                         Mode.ULTIMATE -> Cistercian.encodeUltimate(p, t, card, n)
                                         Mode.VISIBLE -> WordCodec.encodeVisible(t, p)
+                                        Mode.PUZZLE -> Puzzle.encode(t, p)
                                     }
                                 }
                                 EncodeResult(syms, n)
@@ -432,12 +453,13 @@ fun DecodeScreen(cardKey: ByteArray?) {
             }
         }
     }
+    val simple = isSimple(mode)
     Column(
         Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ModePicker(mode) { mode = it }
-        if (mode != Mode.VISIBLE) {
+        if (!simple) {
             Text(
                 if (cardKey == null) "No key card loaded (only needed if the message required one)."
                 else "Key card loaded."
@@ -454,9 +476,12 @@ fun DecodeScreen(cardKey: ByteArray?) {
         Button(enabled = uris.isNotEmpty() || zips.isNotEmpty(), onClick = { uris = emptyList(); zips = emptyList() }) {
             Text("Clear selection")
         }
-        PassField(pass, { pass = it }, if (mode == Mode.VISIBLE) "Passphrase (blank if none was used)" else "Passphrase")
+        PassField(
+            pass, { pass = it },
+            if (simple) "Passphrase (blank if none was used)" else "Passphrase"
+        )
         Button(
-            enabled = !busy && (uris.isNotEmpty() || zips.isNotEmpty()) && (mode == Mode.VISIBLE || pass.isNotEmpty()),
+            enabled = !busy && (uris.isNotEmpty() || zips.isNotEmpty()) && (simple || pass.isNotEmpty()),
             onClick = {
                 busy = true
                 result = "Decoding..."
@@ -475,6 +500,7 @@ fun DecodeScreen(cardKey: ByteArray?) {
                                 Mode.SECURE -> Cistercian.decodeMessage(a, pass, cardKey)
                                 Mode.ULTIMATE -> Cistercian.decodeUltimate(a, pass, cardKey)
                                 Mode.VISIBLE -> Decoded.Text(WordCodec.decodeVisible(a.symbols, pass))
+                                Mode.PUZZLE -> Decoded.Text(Puzzle.decode(a.symbols, pass))
                             }
                         }
                     }

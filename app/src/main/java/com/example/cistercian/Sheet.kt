@@ -10,11 +10,15 @@ import kotlin.math.max
 
 /**
  * Combines chunk pictures into one PNG "sheet": a near-square grid of chunks, written strip by strip
- * so only one row of chunks is ever in memory. Sheets are plain 8-bit greyscale PNGs.
+ * so only one row of chunks is ever in memory. Every chunk sits in its own white border so the sheet
+ * can be printed and the chunks cut apart. Sheets are plain 8-bit greyscale PNGs.
  */
 object Sheet {
     /** Most chunks on one sheet. Longer sets are split into several near-square sheets. */
     const val MAX_TILES = 25
+
+    /** White space added on every side of each chunk (so 2 x GUTTER between neighbours) for cutting. */
+    const val GUTTER = 30
 
     class SheetPlan(
         val share: Int,
@@ -27,14 +31,14 @@ object Sheet {
 
     /** Grid (cols, rows) whose picture is closest to square for [n] chunks, avoiding empty cells where possible. */
     fun layout(n: Int): Pair<Int, Int> {
-        val pw = Cistercian.PAGE_W.toDouble()
-        val ph = Cistercian.PAGE_H.toDouble()
+        val cw = (Cistercian.PAGE_W + 2 * GUTTER).toDouble()
+        val ch = (Cistercian.PAGE_H + 2 * GUTTER).toDouble()
         var bestCols = 1
         var bestRows = n
         var bestScore = Double.MAX_VALUE
         for (cols in 1..n) {
             val rows = (n + cols - 1) / cols
-            val score = abs(ln((cols * pw) / (rows * ph))) + 0.15 * (cols * rows - n) / n
+            val score = abs(ln((cols * cw) / (rows * ch))) + 0.15 * (cols * rows - n) / n
             if (score < bestScore) {
                 bestScore = score
                 bestCols = cols
@@ -68,10 +72,16 @@ object Sheet {
     fun write(out: OutputStream, symbols: List<Int>, shares: Int, total: Int, plan: SheetPlan, onTile: () -> Unit) {
         val pw = Cistercian.PAGE_W
         val ph = Cistercian.PAGE_H
-        val w = plan.cols * pw
-        val h = plan.rows * ph
+        val g = GUTTER
+        val cw = pw + 2 * g
+        val chh = ph + 2 * g
+        val w = plan.cols * cw
+        val h = plan.rows * chh
         val png = PngGrayWriter(out, w, h)
         val row = ByteArray(1 + w)
+        val blank = ByteArray(1 + w)
+        java.util.Arrays.fill(blank, 255.toByte())
+        blank[0] = 0
         val px = IntArray(pw * ph)
         for (r in 0 until plan.rows) {
             val tiles = Array(plan.cols) { ByteArray(pw * ph).also { t -> java.util.Arrays.fill(t, 255.toByte()) } }
@@ -81,17 +91,21 @@ object Sheet {
                 val bmp = Cistercian.renderChunk(symbols, shares, plan.indices[i], total)
                 bmp.getPixels(px, 0, pw, 0, 0, pw, ph)
                 bmp.recycle()
-                val g = tiles[c]
+                val tile = tiles[c]
                 for (k in px.indices) {
                     val p = px[k]
-                    g[k] = ((299 * ((p shr 16) and 255) + 587 * ((p shr 8) and 255) + 114 * (p and 255)) / 1000).toByte()
+                    tile[k] = ((299 * ((p shr 16) and 255) + 587 * ((p shr 8) and 255) + 114 * (p and 255)) / 1000).toByte()
                 }
                 onTile()
             }
+            for (y in 0 until g) png.addRow(blank, blank.size)
             for (y in 0 until ph) {
-                for (c in 0 until plan.cols) System.arraycopy(tiles[c], y * pw, row, 1 + c * pw, pw)
+                java.util.Arrays.fill(row, 255.toByte())
+                row[0] = 0
+                for (c in 0 until plan.cols) System.arraycopy(tiles[c], y * pw, row, 1 + c * cw + g, pw)
                 png.addRow(row, row.size)
             }
+            for (y in 0 until g) png.addRow(blank, blank.size)
         }
         png.finish()
     }

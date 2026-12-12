@@ -22,7 +22,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "not on the list and any other character, such as digits, punctuation and accented letters.\n\n" +
         "Everything happens on your phone. Nothing is sent anywhere, and no passphrase or key is stored.",
 
-    "Three Modes" to
+    "The Four Modes" to
         "Secure: the content is compressed, then encrypted with AES-256-GCM using a key made from your " +
         "passphrase (scrypt). The pictures look like random symbols. Error-correction symbols let the app " +
         "still read a chunk if a few symbols are smudged or misread.\n\n" +
@@ -31,11 +31,18 @@ private val HELP: List<Pair<String, String>> = listOf(
         "length, and error correction is stronger. It takes several seconds and about 128 MB of memory per " +
         "encode or decode.\n\n" +
         "Both Secure and Ultimate can also require a key card and can split the result into random shares " +
-        "(see below). Visible words offers neither.\n\n" +
+        "(see below). Visible words and Puzzle offer neither, and handle text only.\n\n" +
         "Visible words: each word gets its own symbol, so the picture can be read word-for-word by anyone with " +
         "the app. An optional passphrase shuffles which symbol means which word. This is a substitution code " +
         "that frequency analysis can break, so do not use it for anything sensitive. It has no error " +
-        "correction, it handles text only, and a wrong passphrase gives gibberish instead of an error.\n\n" +
+        "correction, and a wrong passphrase gives gibberish instead of an error.\n\n" +
+        "Puzzle: a character cipher. Every character is written as one of many different symbols, picked at " +
+        "random each time, so the same letter looks different every time it appears. Common letters own more " +
+        "symbols than rare ones, which makes every symbol show up about equally often and hides the usual " +
+        "letter-frequency patterns. An optional passphrase decides which symbols belong to which character. " +
+        "With no passphrase the picture is still scrambled, but anyone with the app can read it. It includes " +
+        "error correction. It is a puzzle, not encryption: it has no integrity check, a wrong passphrase gives " +
+        "gibberish, and a very long message could still give an expert enough to work with.\n\n" +
         "Choose the same mode when decoding that you used when encoding.",
 
     "Text or File" to
@@ -50,14 +57,14 @@ private val HELP: List<Pair<String, String>> = listOf(
 
     "Encoding" to
         "1. Open the Encode tab and choose a mode.\n" +
-        "2. Enter a passphrase twice. It is required in Secure and Ultimate. Use long random words or a " +
-        "generated passphrase (see Tools).\n" +
-        "3. Optional, in Secure and Ultimate: tick \"Also require key card\" (see Key card) and set Random " +
-        "shares (see below).\n" +
+        "2. Enter a passphrase twice. It is required in Secure and Ultimate, and optional in Visible words " +
+        "and Puzzle. Use long random words or a generated passphrase (see Tools).\n" +
+        "3. Optional, in Secure and Ultimate: tick \"Also require key card\" (see Key Card) and set Random " +
+        "shares (see Random Shares).\n" +
         "4. Type your message, or choose File and pick a file.\n" +
         "5. Tap Encode. Use Prev and Next, or swipe the picture left or right, to preview the chunks one at " +
         "a time.\n" +
-        "6. Save the chunks in the way that suits you (see Saving below). Chunks are drawn and saved one at " +
+        "6. Save the chunks in the way that suits you (see Saving). Chunks are drawn and saved one at " +
         "a time, so long messages do not exhaust memory.",
 
     "Saving" to
@@ -67,9 +74,10 @@ private val HELP: List<Pair<String, String>> = listOf(
         "- Save as one PNG (sheet): puts the chunks in one picture, arranged in a grid that is as close to " +
         "square as possible, with any empty cells left white. With random shares on, you get one sheet per " +
         "share. A sheet holds at most 25 chunks, so longer sets are split into several similar-sized sheets.\n\n" +
+        "Every chunk on a sheet has a clear white border around it, with a wide gap between neighbours, so the " +
+        "sheet can be printed and the chunks cut apart. Cut along the middle of each gap.\n\n" +
         "A ZIP or a sheet only bundles the pictures. It adds no protection, because the security comes from " +
-        "the encryption. Sheets are for storing and sharing as files. To print and photograph chunks, save " +
-        "them separately, because the photo reader needs one chunk per picture.",
+        "the encryption.",
 
     "Chunks" to
         "The picture is split into chunks. Each chunk is a grid of 10 columns by 10 rows with corner brackets, " +
@@ -86,7 +94,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "3. Add the chunks. \"Add chunk image(s), sheets or photos\" takes chunk pictures, combined sheets and " +
         "photos. \"Add chunks from a ZIP\" reads the chunk pictures inside a ZIP archive without extracting " +
         "it. You can mix both, add them in several batches, and use any order.\n" +
-        "4. Enter the passphrase and tap Decode.\n" +
+        "4. Enter the passphrase (leave it blank for Visible words or Puzzle messages that had none) and tap " +
+        "Decode.\n" +
         "5. A text message appears on screen. For a file, tap \"Save file\" and choose where to store it.\n\n" +
         "If a chunk is missing, the app tells you which numbers are missing. Sheets must be the exact saved " +
         "PNG, not resized or photographed. Open files from decoding only if you trust where they came from.",
@@ -120,20 +129,24 @@ private val HELP: List<Pair<String, String>> = listOf(
         "the app closes.",
 
     "Size Limits" to
-        "The compressed content must fit in 65,535 bytes. For typed text that is roughly 29,000 words of " +
-        "ordinary English. A file can be up to 2 MB before compression, but must compress to 65,535 bytes " +
-        "or less.\n\n" +
+        "In Secure and Ultimate the compressed content must fit in 65,535 bytes. For typed text that is " +
+        "roughly 29,000 words of ordinary English. A file can be up to 2 MB before compression, but must " +
+        "compress to 65,535 bytes or less.\n\n" +
         "Each chunk holds about 140 bytes of content in Secure mode and about 110 in Ultimate. A 1,000-word " +
         "text takes about 16 chunks in Secure and 20 in Ultimate. A 5,000-word text takes about 80 and 100. " +
-        "Shares multiply these counts. The app shows the chunk count after encoding.",
+        "Shares multiply these counts. The app shows the chunk count after encoding.\n\n" +
+        "Puzzle mode writes one symbol per character, so a chunk holds about 85 characters, and 1,000 " +
+        "characters take about 12 chunks. Puzzle messages are limited to 20,000 bytes of text.",
 
     "Printing and Scanning" to
         "You can decode from the saved PNG files, or from printed copies that you scan or photograph. The app " +
         "straightens photos automatically and corrects rotation, tilt and uneven lighting.\n" +
-        "- Take one picture per chunk, with the whole page in view and all four corner brackets visible.\n" +
+        "- Take one picture per chunk, with the whole page in view and all four corner brackets visible. If " +
+        "you printed a sheet, cut the chunks apart first and photograph them one by one.\n" +
         "- Use a plain background and even light, with no glare or shadows across the page.\n" +
         "- Print each chunk at least 13 to 16 cm wide, sharp and without \"fit to page\" blurring. A laser " +
-        "printer works best.\n" +
+        "printer works best. A sheet with several chunks across may need a larger paper size, or several " +
+        "pages, to keep each chunk that big.\n" +
         "- Send PNG files as documents or files. Messaging apps that recompress pictures damage the symbols.",
 
     "Privacy and Safety" to
@@ -150,6 +163,8 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Troubleshooting" to
         "\"Wrong passphrase or damaged image\": check the mode, the passphrase, and whether the images are " +
         "clear and complete. If the message used a key card, load it in Tools and try again.\n\n" +
+        "Gibberish in Visible words or Puzzle: the passphrase is wrong, or the message had none and you typed " +
+        "one (or the other way round).\n\n" +
         "\"Missing chunk(s)\": add the numbered chunks it lists.\n\n" +
         "\"Different messages\": the images come from more than one message.\n\n" +
         "\"Could not find the four corner brackets\": retake the picture with the whole page in view, on a " +
@@ -167,11 +182,16 @@ fun HelpScreen(onClose: () -> Unit) {
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Cistercian Cipher v11", style = MaterialTheme.typography.headlineSmall)
+        Text("Cistercian Cipher Help", style = MaterialTheme.typography.headlineSmall)
         for ((title, body) in HELP) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 16.dp)
+            )
             Text(body)
         }
-        Button(onClick = onClose) { Text("Close help") }
+        Button(onClick = onClose, modifier = Modifier.padding(top = 16.dp)) { Text("Close Help") }
     }
 }

@@ -101,10 +101,14 @@ object Scan {
         val h = bounds.outHeight
         require(w > 0 && h > 0) { "Cannot read image" }
 
-        // combined sheet: a grid of whole chunk pictures
-        if (w % PW == 0 && h % PH == 0 && (w > PW || h > PH)) {
-            val sheet = readSheet(data, w, h)
-            if (sheet.isNotEmpty()) return sheet
+        // combined sheet: a grid of whole chunk pictures, with a white border round each (or none, in older sheets)
+        for (g in intArrayOf(Sheet.GUTTER, 0)) {
+            val cw = PW + 2 * g
+            val ch = PH + 2 * g
+            if (w % cw == 0 && h % ch == 0 && (g > 0 || w > cw || h > ch)) {
+                val sheet = readSheet(data, w, h, g)
+                if (sheet.isNotEmpty()) return sheet
+            }
         }
         if (w == PW || w == LW || w == TW) {
             try {
@@ -128,19 +132,22 @@ object Scan {
         return straighten(bmp)
     }
 
-    /** Reads a sheet one strip of chunks at a time; blank filler cells are skipped. */
+    /** Reads a sheet one strip of chunks at a time; blank filler cells are skipped. [g] is the white border per chunk. */
     @Suppress("DEPRECATION")
-    private fun readSheet(data: ByteArray, w: Int, h: Int): List<Chunk> {
-        val cols = w / PW
-        val rows = h / PH
+    private fun readSheet(data: ByteArray, w: Int, h: Int, g: Int): List<Chunk> {
+        val cw = PW + 2 * g
+        val ch = PH + 2 * g
+        val cols = w / cw
+        val rows = h / ch
         val dec = BitmapRegionDecoder.newInstance(data, 0, data.size, false) ?: return emptyList()
         val out = ArrayList<Chunk>()
         try {
             val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             for (r in 0 until rows) {
-                val band = dec.decodeRegion(Rect(0, r * PH, w, (r + 1) * PH), opts) ?: continue
+                val top = r * ch + g
+                val band = dec.decodeRegion(Rect(0, top, w, top + PH), opts) ?: continue
                 for (c in 0 until cols) {
-                    val tile = Bitmap.createBitmap(band, c * PW, 0, PW, PH)
+                    val tile = Bitmap.createBitmap(band, c * cw + g, 0, PW, PH)
                     try {
                         out.addAll(Cistercian.readChunks(tile))
                     } catch (e: Exception) {
