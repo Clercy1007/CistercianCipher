@@ -80,7 +80,9 @@ fun CoverPage(unlocked: Boolean, onUnlocked: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Image(
-            painterResource(R.drawable.leather_cover),
+            painterResource(
+    ctx.resources.getIdentifier("leather_cover", "drawable", ctx.packageName)
+),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
