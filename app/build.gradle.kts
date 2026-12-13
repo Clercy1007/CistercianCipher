@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.cistercianjournal"
+    namespace = "com.example.cistercian"
     compileSdk = 35
 
     defaultConfig {
