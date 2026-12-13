@@ -5,8 +5,8 @@
         android:largeHeap="true"
         android:label="Cistercian Journal"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/journal_launcher"
+        android:roundIcon="@mipmap/journal_launcher"
         <activity
             android:name=".MainActivity"
             android:exported="true">
