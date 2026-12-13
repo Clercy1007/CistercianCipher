@@ -42,11 +42,12 @@ fun JournalApp() {
     val pager = rememberPagerState(pageCount = { 2 })
     var unlocked by remember { mutableStateOf(false) }
 
-    // Going to the background puts the cover back and locks the journal again.
+    // Going to the background puts the cover back, locks the journal and forgets passphrase and key card.
     DisposableEffect(activity) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) {
                 unlocked = false
+                Session.clear()
                 scope.launch { pager.scrollToPage(0) }
             }
         }
@@ -54,12 +55,18 @@ fun JournalApp() {
         onDispose { activity.lifecycle.removeObserver(obs) }
     }
 
-    HorizontalPager(state = pager, userScrollEnabled = unlocked, modifier = Modifier.fillMaxSize()) { page ->
+    // Swiping opens the cover only; inside the journal, swipes belong to the entry pages.
+    HorizontalPager(
+        state = pager,
+        userScrollEnabled = unlocked && pager.currentPage == 0,
+        modifier = Modifier.fillMaxSize()
+    ) { page ->
         if (page == 0) {
             CoverPage(unlocked) { unlocked = true }
         } else if (unlocked) {
             JournalMain(onLock = {
                 unlocked = false
+                Session.clear()
                 scope.launch { pager.animateScrollToPage(0) }
             })
         } else {
