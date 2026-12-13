@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.cistercian"
+    namespace = "com.example.cistercianjournal"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.cistercian"
+        applicationId = "com.example.cistercianjournal"
         minSdk = 29
         targetSdk = 35
         versionCode = 1
