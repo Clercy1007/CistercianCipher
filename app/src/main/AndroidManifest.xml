@@ -4,9 +4,10 @@
         android:allowBackup="false"
         android:largeHeap="true"
         android:label="Cistercian Journal"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:icon="@mipmap/journal_launcher"
-        android:roundIcon="@mipmap/journal_launcher"
+        android:roundIcon="@mipmap/journal_launcher">
+        <uses-permission android:name="android.permission.RECORD_AUDIO" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
