@@ -1,11 +1,18 @@
 package com.example.cistercian
 
+import android.content.Context
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,15 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +48,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val GOLD = Color(0xFFD9B45A)
+
+private fun drawableId(ctx: Context, name: String): Int =
+    ctx.resources.getIdentifier(name, "drawable", ctx.packageName)
 
 @Composable
 fun JournalPassField(value: String, onChange: (String) -> Unit, label: String) {
@@ -58,9 +65,9 @@ fun JournalPassField(value: String, onChange: (String) -> Unit, label: String) {
     )
 }
 
-/** Plain leather cover. Touching the title asks for the journal passphrase; swiping only works once it is accepted. */
+/** Leather cover with the shield in the lower half. Pressing the shield asks for the passphrase and opens the journal. */
 @Composable
-fun CoverPage(unlocked: Boolean, onUnlocked: () -> Unit) {
+fun CoverPage(onUnlocked: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var needSetup by remember { mutableStateOf(!AppLock.isSet(ctx)) }
@@ -71,6 +78,14 @@ fun CoverPage(unlocked: Boolean, onUnlocked: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var fails by remember { mutableIntStateOf(0) }
 
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "press"
+    )
+
     fun close() {
         dialog = false
         pass = ""
@@ -78,42 +93,51 @@ fun CoverPage(unlocked: Boolean, onUnlocked: () -> Unit) {
         error = ""
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Image(
-            painterResource(
-    ctx.resources.getIdentifier("leather_cover", "drawable", ctx.packageName)
-),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+    val coverId = drawableId(ctx, "journal_cover")
+    val iconId = drawableId(ctx, "journal_icon")
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF4A2C17))) {
+        if (coverId != 0) {
+            Image(
+                painterResource(coverId),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth())
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (iconId != 0) {
+                    Image(
+                        painterResource(iconId),
+                        contentDescription = "Open the journal",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth(0.5f)
+                            .aspectRatio(1f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = if (pressed) 0.8f else 1f
+                            }
+                            .clickable(interactionSource = source, indication = null) { dialog = true }
+                    )
+                } else {
+                    TextButton(onClick = { dialog = true }) { Text("Open", color = GOLD) }
+                }
+            }
+        }
         Text(
-            "Cistercian\nJournal",
+            if (needSetup) "Touch the shield to set your passphrase" else "Touch the shield to open",
             color = GOLD,
-            fontSize = 44.sp,
-            lineHeight = 54.sp,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 4.sp,
-            textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(Color.Black, Offset(2f, 3f), 6f)),
-            modifier = Modifier
-                .align(Alignment.Center)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { if (!unlocked) dialog = true }
-        )
-        Text(
-            if (unlocked) "Swipe to open" else if (needSetup) "Touch the title to set your passphrase" else "Touch the title to unlock",
-            color = GOLD,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontFamily = FontFamily.Serif,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 64.dp)
-                .alpha(0.7f)
+                .padding(bottom = 48.dp)
+                .alpha(0.6f)
         )
     }
 
