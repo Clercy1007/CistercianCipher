@@ -6,15 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -22,10 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
@@ -49,11 +42,12 @@ fun JournalApp() {
     val pager = rememberPagerState(pageCount = { 2 })
     var unlocked by remember { mutableStateOf(false) }
 
-    // Going to the background puts the cover back and locks the journal again.
+    // Going to the background puts the cover back, locks the journal and forgets passphrase and key card.
     DisposableEffect(activity) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) {
                 unlocked = false
+                Session.clear()
                 scope.launch { pager.scrollToPage(0) }
             }
         }
@@ -61,20 +55,22 @@ fun JournalApp() {
         onDispose { activity.lifecycle.removeObserver(obs) }
     }
 
-    HorizontalPager(state = pager, userScrollEnabled = unlocked, modifier = Modifier.fillMaxSize()) { page ->
+    // Swiping opens the cover only; inside the journal, swipes belong to the entry pages.
+    HorizontalPager(
+        state = pager,
+        userScrollEnabled = unlocked && pager.currentPage == 0,
+        modifier = Modifier.fillMaxSize()
+    ) { page ->
         if (page == 0) {
             CoverPage(unlocked) { unlocked = true }
         } else if (unlocked) {
-            // Stage 2 replaces this with the calendar and entry panel.
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
-                Text("Journal opened. The calendar arrives in the next stage.")
-                Button(onClick = {
-                    unlocked = false
-                    scope.launch { pager.animateScrollToPage(0) }
-                }) { Text("Lock") }
-            }
+            JournalMain(onLock = {
+                unlocked = false
+                Session.clear()
+                scope.launch { pager.animateScrollToPage(0) }
+            })
         } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {}
+            Box(Modifier.fillMaxSize())
         }
     }
 }
