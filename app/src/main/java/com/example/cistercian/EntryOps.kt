@@ -29,7 +29,7 @@ object EntryOps {
         pass: String,
         card: ByteArray?,
         withSheet: Boolean
-    ): Result<String> = withContext(Dispatchers.Default) {
+    ): Result<DocumentFile> = withContext(Dispatchers.Default) {
         runCatching {
             val syms = when (mode) {
                 Mode.SECURE -> Cistercian.encodeMessage(pass, text, card, 1)
@@ -61,7 +61,7 @@ object EntryOps {
                     }
                 }
             }
-            "Saved $total chunk(s)" + (if (withSheet) " and a printable sheet" else "")
+            dir
         }
     }
 

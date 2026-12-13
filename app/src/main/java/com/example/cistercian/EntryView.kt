@@ -117,9 +117,7 @@ fun EntryViewer(
                     }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (status.isNotEmpty()) Text(status)
-                    if (entry.files > 0 || entry.voices > 0) {
-                        Text("Attached: ${entry.files} file(s), ${entry.voices} voice memo(s). Opening them arrives in a later stage.")
-                    }
+                    AttachmentsSection(entry, onOpenTools = onOpenTools, onChanged = {})
                     TextButton(onClick = { confirmDelete = true }) { Text("Delete this entry") }
                 }
             } else {

@@ -3,6 +3,12 @@ package com.example.cistercian
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateListOf
+import java.io.File
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+class PendingFile(val uri: Uri, val name: String, val size: Long)
 
 private fun shortName(m: Mode) = when (m) {
     Mode.SECURE -> "Secure"
@@ -61,6 +69,17 @@ fun NewEntryPanel(
     var ask by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var finished by remember { mutableStateOf(false) }
+    val files = remember { mutableStateListOf<PendingFile>() }
+    val voices = remember { mutableStateListOf<File>() }
+    val hasAttachments = files.isNotEmpty() || voices.isNotEmpty()
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            val (n, s) = Attachments.describe(ctx, u)
+            if (s > Vault.MAX_FILE) status = "\"$n\" is larger than 50 MB." else files.add(PendingFile(u, n, s))
+        }
+    }
+    DisposableEffect(Unit) { onDispose { voices.forEach { VoiceRecorder.wipe(it) } } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -87,6 +106,23 @@ fun NewEntryPanel(
             Checkbox(checked = sheet, onCheckedChange = { sheet = it })
             Text("Also save a printable sheet")
         }
+        Text("Attachments (encrypted with this entry's passphrase)")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(enabled = !busy && !finished, onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Attach file") }
+        }
+        if (!busy && !finished) VoiceRecorderControls { voices.add(it) }
+        for (f in files.toList()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text(f.name + (if (f.size >= 0) " (" + maxOf(1L, f.size / 1024) + " KB)" else ""), Modifier.weight(1f))
+                TextButton(enabled = !busy && !finished, onClick = { files.remove(f) }) { Text("Remove") }
+            }
+        }
+        for ((i, v) in voices.toList().withIndex()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("Voice memo " + (i + 1), Modifier.weight(1f))
+                TextButton(enabled = !busy && !finished, onClick = { voices.remove(v); VoiceRecorder.wipe(v) }) { Text("Remove") }
+            }
+        }
         if (replace != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = deleteOld, onCheckedChange = { deleteOld = it })
@@ -94,8 +130,12 @@ fun NewEntryPanel(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(enabled = text.isNotBlank() && !busy, onClick = { ask = true }) { Text("Encode and save") }
-            TextButton(enabled = !busy, onClick = onCancel) { Text("Cancel") }
+            if (finished) {
+                Button(onClick = onSaved) { Text("Done") }
+            } else {
+                Button(enabled = text.isNotBlank() && !busy, onClick = { ask = true }) { Text("Encode and save") }
+                TextButton(enabled = !busy, onClick = onCancel) { Text("Cancel") }
+            }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotEmpty()) Text(status)
@@ -106,6 +146,7 @@ fun NewEntryPanel(
             title = "Passphrase for this entry",
             encoding = true,
             mode = mode,
+            requireText = hasAttachments,
             onOpenTools = { ask = false; onOpenTools() },
             onCancel = { ask = false },
             onDone = { pass, useCard ->
@@ -115,11 +156,47 @@ fun NewEntryPanel(
                 val card = if (useCard) Session.card else null
                 scope.launch {
                     val r = EntryOps.save(ctx, date, mode, text, pass, card, sheet)
+                    val dir = r.getOrNull()
+                    if (dir == null) {
+                        busy = false
+                        status = r.exceptionOrNull()?.message ?: "Error"
+                        return@launch
+                    }
+                    var problems = ""
+                    val total = files.size + voices.size
+                    var n = 0
+                    for (f in files.toList()) {
+                        n++
+                        status = "Encrypting attachment $n of $total..."
+                        val ar = Attachments.addFromUri(ctx, dir, f.uri, pass, card)
+                        if (ar.isFailure) problems += f.name + ": " + (ar.exceptionOrNull()?.message ?: "failed") + "\n"
+                    }
+                    for (v in voices.toList()) {
+                        n++
+                        status = "Encrypting attachment $n of $total..."
+                        val ar = Attachments.addVoice(ctx, dir, v, pass, card)
+                        VoiceRecorder.wipe(v)
+                        if (ar.isFailure) problems += "Voice memo: " + (ar.exceptionOrNull()?.message ?: "failed") + "\n"
+                    }
+                    voices.clear()
+                    files.clear()
+                    var keepOld = false
+                    if (replace != null && deleteOld) {
+                        val cr = Attachments.copyAll(ctx, replace, dir)
+                        if (cr.isSuccess) {
+                            EntryOps.delete(replace)
+                        } else {
+                            keepOld = true
+                            problems += "The original entry was kept because its attachments could not be copied.\n"
+                        }
+                    }
                     busy = false
-                    r.onSuccess {
-                        if (replace != null && deleteOld) EntryOps.delete(replace)
+                    if (problems.isEmpty() && !keepOld) {
                         onSaved()
-                    }.onFailure { status = it.message ?: "Error" }
+                    } else {
+                        finished = true
+                        status = "Entry saved, but:\n" + problems
+                    }
                 }
             }
         )

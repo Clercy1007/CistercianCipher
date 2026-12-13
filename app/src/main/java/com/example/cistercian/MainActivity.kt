@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         WordCodec.init(applicationContext)
+        VoiceRecorder.cleanup(applicationContext)
         setContent { MaterialTheme { JournalApp() } }
     }
 }

@@ -30,14 +30,16 @@ fun PassphraseDialog(
     title: String,
     encoding: Boolean,
     mode: Mode,
+    requireText: Boolean = false,
     onOpenTools: () -> Unit,
     onCancel: () -> Unit,
     onDone: (pass: String, useCard: Boolean) -> Unit
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val optional = mode == Mode.VISIBLE || mode == Mode.PUZZLE
-    val usesCard = !optional
+    val lowMode = mode == Mode.VISIBLE || mode == Mode.PUZZLE
+    val optional = lowMode && !requireText
+    val usesCard = !lowMode
     var pass by remember { mutableStateOf(Session.remembered ?: "") }
     var pass2 by remember { mutableStateOf("") }
     var keep by remember { mutableStateOf(Session.remembered != null) }
@@ -69,6 +71,9 @@ fun PassphraseDialog(
                     if (optional) "Passphrase (optional)" else "Passphrase"
                 )
                 if (needRepeat) JournalPassField(pass2, { pass2 = it }, "Repeat passphrase")
+                if (requireText && lowMode) {
+                    Text("Attachments are always encrypted, so a passphrase is required.")
+                }
                 if (optional && encoding && pass.isEmpty()) {
                     Text("With no passphrase, anyone with the app can read this entry.")
                 }
