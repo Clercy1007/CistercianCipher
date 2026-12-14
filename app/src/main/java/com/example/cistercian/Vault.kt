@@ -29,6 +29,7 @@ object Vault {
 
     const val KIND_FILE = 0
     const val KIND_VOICE = 1
+    const val KIND_VIDEO = 2
     const val MAX_FILE = 50L * 1024 * 1024
 
     class Opened(val name: String, val kind: Int, val stream: InputStream)

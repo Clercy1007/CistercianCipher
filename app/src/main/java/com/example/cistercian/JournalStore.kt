@@ -14,7 +14,9 @@ class EntryInfo(
     val mode: Mode,
     val chunks: Int,
     val files: Int,
-    val voices: Int
+    val voices: Int,
+    val videos: Int,
+    val key: String
 )
 
 /**
@@ -27,6 +29,10 @@ object JournalStore {
     private const val K_TREE = "tree_uri"
     const val ROOT = "CistercianJournal"
     private val ENTRY = Regex("entry_(\\d{6})_(secure|ultimate|visible|puzzle)")
+
+    /** The path that ties a title and note to an entry. */
+    fun keyFor(date: LocalDate, entryName: String): String =
+        "%04d/%02d/%02d/%s".format(date.year, date.monthValue, date.dayOfMonth, entryName)
 
     fun isImage(n: String): Boolean {
         val l = n.lowercase()
@@ -110,15 +116,17 @@ object JournalStore {
             var chunks = 0
             var files = 0
             var voices = 0
+            var videos = 0
             for (f in e.listFiles()) {
                 val fn = f.name ?: continue
                 when {
                     isImage(fn) && !fn.contains("sheet") -> chunks++
                     fn.endsWith(".enc") && fn.contains("_voice") -> voices++
+                    fn.endsWith(".enc") && fn.contains("_video") -> videos++
                     fn.endsWith(".enc") && fn.contains("_file") -> files++
                 }
             }
-            list.add(EntryInfo(e, hhmmss.substring(0, 2) + ":" + hhmmss.substring(2, 4), mode, chunks, files, voices))
+            list.add(EntryInfo(e, hhmmss.substring(0, 2) + ":" + hhmmss.substring(2, 4), mode, chunks, files, voices, videos, keyFor(date, name)))
         }
         return list.sortedBy { it.time }
     }

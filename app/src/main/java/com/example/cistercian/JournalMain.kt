@@ -55,6 +55,7 @@ private fun summary(e: EntryInfo): String {
     val sb = StringBuilder("${e.time}  |  ${modeLabel(e.mode)}  |  ${e.chunks} cipher chunk(s)")
     if (e.files > 0) sb.append("  |  ${e.files} file(s)")
     if (e.voices > 0) sb.append("  |  ${e.voices} voice memo(s)")
+    if (e.videos > 0) sb.append("  |  ${e.videos} video log(s)")
     return sb.toString()
 }
 
@@ -198,14 +199,16 @@ fun JournalMain(onLock: () -> Unit) {
                             Text("No entries on this day.")
                         } else {
                             for (e in entries) {
-                                Text(
-                                    summary(e),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier
+                                Column(
+                                    Modifier
                                         .fillMaxWidth()
                                         .clickable { openEntry = e; panel = "view"; expanded = false }
                                         .padding(vertical = 10.dp)
-                                )
+                                ) {
+                                    val lb = Labels.get(e.key)
+                                    if (lb != null && lb.title.isNotBlank()) Text(lb.title, fontWeight = FontWeight.Bold)
+                                    Text(summary(e), style = MaterialTheme.typography.bodyLarge)
+                                }
                             }
                         }
                         Button(onClick = { editText = ""; editMode = Mode.SECURE; editReplace = null; panel = "new"; expanded = false }) {

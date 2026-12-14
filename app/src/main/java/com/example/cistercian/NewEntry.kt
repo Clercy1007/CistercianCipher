@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 
-class PendingFile(val uri: Uri, val name: String, val size: Long)
+class PendingFile(val uri: Uri, val name: String, val size: Long, val temp: File? = null, val kind: Int = Vault.KIND_FILE)
 
 private fun shortName(m: Mode) = when (m) {
     Mode.SECURE -> "Secure"
@@ -72,6 +72,9 @@ fun NewEntryPanel(
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var finished by remember { mutableStateOf(false) }
+    var camera by remember { mutableStateOf<CaptureKind?>(null) }
+    var title by remember { mutableStateOf(Labels.get(replace?.key ?: "")?.title ?: "") }
+    var note by remember { mutableStateOf(Labels.get(replace?.key ?: "")?.note ?: "") }
     val files = remember { mutableStateListOf<PendingFile>() }
     val voices = remember { mutableStateListOf<File>() }
     val hasAttachments = files.isNotEmpty() || voices.isNotEmpty()
@@ -101,7 +104,12 @@ fun NewEntryPanel(
             contentSize = s
         }
     }
-    DisposableEffect(Unit) { onDispose { voices.forEach { VoiceRecorder.wipe(it) } } }
+    DisposableEffect(Unit) {
+        onDispose {
+            voices.forEach { VoiceRecorder.wipe(it) }
+            files.forEach { f -> f.temp?.let { VoiceRecorder.wipe(it) } }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -137,6 +145,14 @@ fun NewEntryPanel(
                 Text("File as the entry")
             }
         }
+        OutlinedTextField(
+            value = title, onValueChange = { title = it },
+            label = { Text("Title (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = note, onValueChange = { note = it },
+            label = { Text("Note (optional)") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth()
+        )
         if (useFile) {
             Button(onClick = { contentPicker.launch(arrayOf("*/*")) }) { Text("Choose file") }
             Text(
@@ -159,12 +175,14 @@ fun NewEntryPanel(
         Text("Attachments (encrypted with this entry's passphrase)")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = !busy && !finished, onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Attach file") }
+            Button(enabled = !busy && !finished, onClick = { camera = CaptureKind.PHOTO }) { Text("Take photo") }
         }
+        Button(enabled = !busy && !finished, onClick = { camera = CaptureKind.VIDEO }) { Text("Record video log") }
         if (!busy && !finished) VoiceRecorderControls { voices.add(it) }
         for (f in files.toList()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(f.name + (if (f.size >= 0) " (" + maxOf(1L, f.size / 1024) + " KB)" else ""), Modifier.weight(1f))
-                TextButton(enabled = !busy && !finished, onClick = { files.remove(f) }) { Text("Remove") }
+                TextButton(enabled = !busy && !finished, onClick = { files.remove(f); f.temp?.let { VoiceRecorder.wipe(it) } }) { Text("Remove") }
             }
         }
         for ((i, v) in voices.toList().withIndex()) {
@@ -192,6 +210,22 @@ fun NewEntryPanel(
         if (status.isNotEmpty()) Text(status)
     }
 
+    val cam = camera
+    if (cam != null) {
+        CameraDialog(cam) { f ->
+            camera = null
+            if (f != null) {
+                val video = cam == CaptureKind.VIDEO
+                files.add(
+                    PendingFile(
+                        Uri.fromFile(f),
+                        Attachments.stamped(if (video) "Video log" else "Photo", if (video) "mp4" else "jpg"),
+                        f.length(), f, if (video) Vault.KIND_VIDEO else Vault.KIND_FILE
+                    )
+                )
+            }
+        }
+    }
     if (ask) {
         PassphraseDialog(
             title = "Passphrase for this entry",
@@ -217,13 +251,22 @@ fun NewEntryPanel(
                         status = r.exceptionOrNull()?.message ?: "Error"
                         return@launch
                     }
+                    if (title.isNotBlank() || note.isNotBlank()) {
+                        runCatching { Labels.set(ctx, JournalStore.keyFor(date, dir.name ?: ""), title, note) }
+                    }
                     var problems = ""
                     val total = files.size + voices.size
                     var n = 0
                     for (f in files.toList()) {
                         n++
                         status = "Encrypting attachment $n of $total..."
-                        val ar = Attachments.addFromUri(ctx, dir, f.uri, pass, card)
+                        val tmp = f.temp
+                        val ar = if (tmp != null) {
+                            Attachments.addLocal(ctx, dir, tmp, if (f.kind == Vault.KIND_VIDEO) "video" else "file", f.kind, f.name, pass, card)
+                        } else {
+                            Attachments.addFromUri(ctx, dir, f.uri, pass, card)
+                        }
+                        if (tmp != null) VoiceRecorder.wipe(tmp)
                         if (ar.isFailure) problems += f.name + ": " + (ar.exceptionOrNull()?.message ?: "failed") + "\n"
                     }
                     for (v in voices.toList()) {
@@ -240,6 +283,7 @@ fun NewEntryPanel(
                         val cr = Attachments.copyAll(ctx, replace, dir)
                         if (cr.isSuccess) {
                             EntryOps.delete(replace)
+                            runCatching { Labels.remove(ctx, replace.key) }
                         } else {
                             keepOld = true
                             problems += "The original entry was kept because its attachments could not be copied.\n"

@@ -36,6 +36,7 @@ object Attachments {
             if (!n.endsWith(".enc")) continue
             val kind = when {
                 n.contains("_voice") -> Vault.KIND_VOICE
+                n.contains("_video") -> Vault.KIND_VIDEO
                 n.contains("_file") -> Vault.KIND_FILE
                 else -> continue
             }
@@ -89,15 +90,21 @@ object Attachments {
             }
         }
 
-    suspend fun addVoice(ctx: Context, dir: DocumentFile, file: File, pass: String, card: ByteArray?): Result<String> =
-        withContext(Dispatchers.Default) {
-            runCatching {
-                val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm"))
-                val name = "Voice memo $stamp.m4a"
-                FileInputStream(file).use { input -> store(ctx, dir, "voice", Vault.KIND_VOICE, name, input, pass, card) }
-                name
-            }
+    fun stamped(prefix: String, ext: String): String =
+        prefix + " " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm")) + "." + ext
+
+    /** Encrypts a local temporary file (voice memo, photo or video log) into the entry folder. */
+    suspend fun addLocal(
+        ctx: Context, dir: DocumentFile, file: File, tag: String, kind: Int, name: String, pass: String, card: ByteArray?
+    ): Result<String> = withContext(Dispatchers.Default) {
+        runCatching {
+            FileInputStream(file).use { input -> store(ctx, dir, tag, kind, name, input, pass, card) }
+            name
         }
+    }
+
+    suspend fun addVoice(ctx: Context, dir: DocumentFile, file: File, pass: String, card: ByteArray?): Result<String> =
+        addLocal(ctx, dir, file, "voice", Vault.KIND_VOICE, stamped("Voice memo", "m4a"), pass, card)
 
     suspend fun delete(a: AttachInfo): Boolean = withContext(Dispatchers.IO) { a.file.delete() }
 
@@ -107,7 +114,11 @@ object Attachments {
             runCatching {
                 val newName = toDir.name ?: error("Cannot read the new entry folder")
                 for (a in list(from)) {
-                    val tag = if (a.kind == Vault.KIND_VOICE) "voice" else "file"
+                    val tag = when (a.kind) {
+                        Vault.KIND_VOICE -> "voice"
+                        Vault.KIND_VIDEO -> "video"
+                        else -> "file"
+                    }
                     val f = toDir.createFile("application/octet-stream", nextName(toDir, newName, tag))
                         ?: error("Cannot create a file in the new entry")
                     ctx.contentResolver.openInputStream(a.file.uri)!!.use { i ->

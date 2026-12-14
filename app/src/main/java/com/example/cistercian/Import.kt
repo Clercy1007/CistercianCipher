@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +37,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.zip.ZipInputStream
 
-class ImportSource(val uri: Uri, val name: String, val isZip: Boolean)
+class ImportSource(val uri: Uri, val name: String, val isZip: Boolean, val temp: java.io.File? = null)
 
 /** Turns picked chunk images, sheets, photos or ZIP archives into a new entry in the journal folder. */
 object Importer {
@@ -174,6 +175,9 @@ fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
     val sources = remember { mutableStateListOf<ImportSource>() }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var camera by remember { mutableStateOf<CaptureKind?>(null) }
+    DisposableEffect(Unit) { onDispose { sources.forEach { s -> s.temp?.let { VoiceRecorder.wipe(it) } } } }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { list ->
         for (u in list) if (sources.none { it.uri == u }) sources.add(ImportSource(u, Attachments.describe(ctx, u).first, false))
@@ -182,12 +186,24 @@ fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
         for (u in list) if (sources.none { it.uri == u }) sources.add(ImportSource(u, Attachments.describe(ctx, u).first, true))
     }
 
+    val cam = camera
+    if (cam != null) {
+        CameraDialog(cam) { f ->
+            camera = null
+            if (f != null) sources.add(ImportSource(Uri.fromFile(f), "Camera photo " + (sources.size + 1), false, f))
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Import Cipher Images", fontWeight = FontWeight.Bold)
         Text(
             "Add the cipher images, sheets, photos or ZIPs of one entry, in any order. When they form a complete set " +
                 "they are saved as a new entry on this day.",
             fontSize = 12.sp
+        )
+        androidx.compose.material3.OutlinedTextField(
+            value = title, onValueChange = { title = it },
+            label = { Text("Title (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         Text("Mode the cipher chunks were made with:")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -208,10 +224,11 @@ fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
             Button(enabled = !busy, onClick = { imagePicker.launch("image/*") }) { Text("Add images") }
             Button(enabled = !busy, onClick = { zipPicker.launch(arrayOf("*/*")) }) { Text("Add ZIP") }
         }
+        Button(enabled = !busy, onClick = { camera = CaptureKind.PHOTO }) { Text("Take a photo of a cipher chunk") }
         for (s in sources.toList()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text((if (s.isZip) "ZIP: " else "") + s.name, Modifier.weight(1f))
-                TextButton(enabled = !busy, onClick = { sources.remove(s) }) { Text("Remove") }
+                TextButton(enabled = !busy, onClick = { sources.remove(s); s.temp?.let { VoiceRecorder.wipe(it) } }) { Text("Remove") }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +241,11 @@ fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
                     scope.launch {
                         val r = Importer.import(ctx, date, mode, list) { msg -> status = msg }
                         busy = false
-                        if (r.isSuccess) onDone() else status = r.exceptionOrNull()?.message ?: "Import failed"
+                        if (r.isSuccess) {
+                            val d = r.getOrNull()
+                            if (d != null && title.isNotBlank()) runCatching { Labels.set(ctx, JournalStore.keyFor(date, d.name ?: ""), title, "") }
+                            onDone()
+                        } else status = r.exceptionOrNull()?.message ?: "Import failed"
                     }
                 }
             ) { Text("Check and import") }

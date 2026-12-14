@@ -44,6 +44,16 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "Each entry is saved in its own folder inside your journal folder: year, month, day, then the entry. " +
         "The folder name shows the time and mode, but never the contents.",
 
+    "Titles and Notes" to
+        "Give an entry a title and note when you write it, or later from its message page. The title shows above the " +
+        "time and mode in the day list, so you can tell entries apart. Titles and notes are not stored with the entry: " +
+        "they live in one encrypted list inside the app, with a key made from your app passphrase, and are matched to " +
+        "entries by folder name only. Changing the app passphrase re-encrypts the list.\n\n" +
+        "Tools, then Titles, can export the list, import an old one, or clear it. An export is encrypted with a passphrase " +
+        "you choose (using your app passphrase is convenient) and stays in the app's private folder until you save a copy " +
+        "elsewhere or delete it. Clearing removes every title and note from the app until you add new ones or import an " +
+        "export. If you rename or move a day's folder, its titles no longer match.",
+
     "Security Modes" to
         "Secure: the entry is compressed and encrypted with AES-256-GCM, using a key made from your passphrase. " +
         "Error-correction symbols let it survive smudges and misreads.\n\n" +
@@ -78,6 +88,14 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "choose. Play decrypts a voice memo in memory and plays it, without writing the sound to storage. Recording " +
         "needs the microphone permission; while recording, the sound sits briefly in the app's private cache, then " +
         "is encrypted and wiped.",
+
+    "Photos and Video Logs" to
+        "Take photo in an entry's attachments uses the camera and saves the picture encrypted, like any other file. " +
+        "Record video log uses the front camera, in standard definition for up to 3 minutes, and saves it encrypted too. " +
+        "Nothing is kept in your gallery: the camera writes to the app's private cache, the file is encrypted, and the plain " +
+        "copy is wiped. View shows an attached picture and Play plays a video log, both decrypted in memory only. " +
+        "The camera and microphone permissions are asked the first time. On the Import Cipher Images panel, " +
+        "Take a photo of a cipher chunk captures a printed page directly.",
 
     "Key Card" to
         "A key card is a second secret for Secure and Ultimate entries and attachments, drawn as a triangle of symbols. " +

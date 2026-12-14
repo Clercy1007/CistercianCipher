@@ -1,8 +1,13 @@
 package com.example.cistercian
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,24 +27,71 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
 
 private sealed interface AttachAction {
     class Decrypt(val item: AttachInfo) : AttachAction
     class Play(val item: AttachInfo) : AttachAction
+    class ViewImage(val item: AttachInfo) : AttachAction
     class AddFile(val uri: Uri, val name: String) : AttachAction
-    class AddVoice(val file: File) : AttachAction
+    class AddLocal(val file: File, val tag: String, val kind: Int, val name: String) : AttachAction
 }
 
 private fun kb(size: Long) = if (size < 0) "" else " (" + maxOf(1L, size / 1024) + " KB)"
 
-/** Attached files and voice memos of one entry: decrypt and save, play, delete, and add more. */
+private fun isImageName(n: String): Boolean {
+    val l = n.lowercase()
+    return l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp")
+}
+
+private fun decodeUpright(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
+    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val degrees = try {
+        when (ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    } catch (e: Exception) {
+        0f
+    }
+    if (degrees == 0f) return bmp
+    val m = Matrix().apply { postRotate(degrees) }
+    return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+}
+
+@Composable
+private fun AttachedImage(name: String, bytes: ByteArray, onClose: () -> Unit) {
+    val bmp by produceState<Bitmap?>(null, bytes) {
+        value = withContext(Dispatchers.Default) { runCatching { decodeUpright(bytes) }.getOrNull() }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(name)
+        val b = bmp
+        if (b != null) {
+            Image(b.asImageBitmap(), contentDescription = name, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+        } else {
+            Text("Loading...")
+        }
+        TextButton(onClick = onClose) { Text("Close picture") }
+    }
+}
+
+/** Attached files, photos, voice memos and video logs of one entry: view, play, save, delete, and add more. */
 @Composable
 fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
@@ -51,9 +103,12 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
     var action by remember { mutableStateOf<AttachAction?>(null) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var player by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var voice by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var video by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var picture by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     var pendingSave by remember { mutableStateOf<Vault.Opened?>(null) }
     var deleteItem by remember { mutableStateOf<AttachInfo?>(null) }
+    var camera by remember { mutableStateOf<CaptureKind?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
@@ -86,42 +141,81 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Attachments", fontWeight = FontWeight.Bold)
         if (items.isEmpty()) Text("None yet.")
-        for (it in items) {
-            val voice = it.kind == Vault.KIND_VOICE
+        for (item in items) {
+            val label = when (item.kind) {
+                Vault.KIND_VOICE -> "Voice memo "
+                Vault.KIND_VIDEO -> "Video log "
+                else -> "File "
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text((if (voice) "Voice memo " else "File ") + it.number + kb(it.size), Modifier.weight(1f))
-                if (voice) {
-                    TextButton(enabled = !busy, onClick = { action = AttachAction.Play(it) }) { Text("Play") }
+                Text(label + item.number + kb(item.size), Modifier.weight(1f))
+                if (item.kind == Vault.KIND_FILE) {
+                    TextButton(enabled = !busy, onClick = { action = AttachAction.ViewImage(item) }) { Text("View") }
+                    TextButton(enabled = !busy, onClick = { action = AttachAction.Decrypt(item) }) { Text("Save") }
                 } else {
-                    TextButton(enabled = !busy, onClick = { action = AttachAction.Decrypt(it) }) { Text("Save") }
+                    TextButton(enabled = !busy, onClick = { action = AttachAction.Play(item) }) { Text("Play") }
                 }
-                TextButton(enabled = !busy, onClick = { deleteItem = it }) { Text("Delete") }
+                TextButton(enabled = !busy, onClick = { deleteItem = item }) { Text("Delete") }
             }
         }
-        val p = player
-        if (p != null) {
-            VoicePlayerCard(p.first, p.second) {
-                p.second.fill(0)
-                player = null
+        val pv = voice
+        if (pv != null) {
+            VoicePlayerCard(pv.first, pv.second) {
+                pv.second.fill(0)
+                voice = null
+            }
+        }
+        val vv = video
+        if (vv != null) {
+            VideoPlayerCard(vv.first, vv.second) {
+                vv.second.fill(0)
+                video = null
+            }
+        }
+        val pp = picture
+        if (pp != null) {
+            AttachedImage(pp.first, pp.second) {
+                pp.second.fill(0)
+                picture = null
             }
         }
         Text("Add to this entry (encrypted, passphrase required)")
-        Button(enabled = !busy, onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Attach file") }
-        VoiceRecorderControls { action = AttachAction.AddVoice(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy, onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Attach file") }
+            Button(enabled = !busy, onClick = { camera = CaptureKind.PHOTO }) { Text("Take photo") }
+        }
+        Button(enabled = !busy, onClick = { camera = CaptureKind.VIDEO }) { Text("Record video log") }
+        VoiceRecorderControls { f ->
+            action = AttachAction.AddLocal(f, "voice", Vault.KIND_VOICE, Attachments.stamped("Voice memo", "m4a"))
+        }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotEmpty()) Text(status)
     }
 
+    val cam = camera
+    if (cam != null) {
+        CameraDialog(cam) { f ->
+            camera = null
+            if (f != null) {
+                action = if (cam == CaptureKind.VIDEO) {
+                    AttachAction.AddLocal(f, "video", Vault.KIND_VIDEO, Attachments.stamped("Video log", "mp4"))
+                } else {
+                    AttachAction.AddLocal(f, "file", Vault.KIND_FILE, Attachments.stamped("Photo", "jpg"))
+                }
+            }
+        }
+    }
+
     val a = action
     if (a != null) {
-        val adding = a is AttachAction.AddFile || a is AttachAction.AddVoice
+        val adding = a is AttachAction.AddFile || a is AttachAction.AddLocal
         PassphraseDialog(
             title = if (adding) "Passphrase for the attachment" else "Passphrase",
             encoding = adding,
             mode = Mode.SECURE,
             onOpenTools = { action = null; onOpenTools() },
             onCancel = {
-                if (a is AttachAction.AddVoice) VoiceRecorder.wipe(a.file)
+                if (a is AttachAction.AddLocal) VoiceRecorder.wipe(a.file)
                 action = null
             },
             onDone = { pass, useCard ->
@@ -145,6 +239,26 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
                                 status = r.exceptionOrNull()?.message ?: "Could not decrypt"
                             }
                         }
+                        is AttachAction.ViewImage -> {
+                            val r = withContext(Dispatchers.Default) {
+                                runCatching {
+                                    val o = Vault.open(ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card)
+                                    if (!isImageName(o.name)) {
+                                        o.stream.close()
+                                        error("This file is not a picture. Use Save instead.")
+                                    }
+                                    Pair(o.name, o.stream.use { it.readBytes() })
+                                }
+                            }
+                            busy = false
+                            val v = r.getOrNull()
+                            if (v != null) {
+                                status = ""
+                                picture = v
+                            } else {
+                                status = r.exceptionOrNull()?.message ?: "Could not decrypt"
+                            }
+                        }
                         is AttachAction.Play -> {
                             val r = withContext(Dispatchers.Default) {
                                 runCatching {
@@ -156,7 +270,7 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
                             val v = r.getOrNull()
                             if (v != null) {
                                 status = ""
-                                player = v
+                                if (a.item.kind == Vault.KIND_VIDEO) video = v else voice = v
                             } else {
                                 status = r.exceptionOrNull()?.message ?: "Could not decrypt"
                             }
@@ -167,11 +281,11 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
                             status = if (r.isSuccess) "Attached ${a.name}" else (r.exceptionOrNull()?.message ?: "Could not attach")
                             if (r.isSuccess) { tick++; onChanged() }
                         }
-                        is AttachAction.AddVoice -> {
-                            val r = Attachments.addVoice(ctx, entry.folder, a.file, pass, card)
+                        is AttachAction.AddLocal -> {
+                            val r = Attachments.addLocal(ctx, entry.folder, a.file, a.tag, a.kind, a.name, pass, card)
                             VoiceRecorder.wipe(a.file)
                             busy = false
-                            status = if (r.isSuccess) "Voice memo saved" else (r.exceptionOrNull()?.message ?: "Could not save the memo")
+                            status = if (r.isSuccess) "Saved ${a.name}" else (r.exceptionOrNull()?.message ?: "Could not save it")
                             if (r.isSuccess) { tick++; onChanged() }
                         }
                     }
