@@ -65,7 +65,7 @@ fun JournalMain(onLock: () -> Unit) {
     val today = remember { LocalDate.now() }
     var selected by remember { mutableStateOf(today) }
     var month by remember { mutableStateOf(YearMonth.from(today)) }
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("main") }
     var panel by remember { mutableStateOf("list") }
     var openEntry by remember { mutableStateOf<EntryInfo?>(null) }
@@ -88,9 +88,19 @@ fun JournalMain(onLock: () -> Unit) {
         }
     }
 
+    if (screen == "help") {
+        BackHandler { screen = "tools" }
+        JournalHelpScreen(onClose = { screen = "tools" })
+        return
+    }
     if (screen == "tools") {
         BackHandler { screen = "main" }
-        ToolsPage(folderTick = folderTick, onFolderChosen = { folderTick++ }, onBack = { screen = "main" })
+        ToolsPage(
+            folderTick = folderTick,
+            onFolderChosen = { folderTick++ },
+            onBack = { screen = "main" },
+            onHelp = { screen = "help" }
+        )
         return
     }
     if (panel != "list") BackHandler { panel = "list" }
@@ -154,6 +164,9 @@ fun JournalMain(onLock: () -> Unit) {
                         onOpenTools = { screen = "tools" }
                     )
                 }
+                panel == "import" -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    ImportPanel(date = selected, onDone = { backToList() }, onCancel = { backToList() })
+                }
                 panel == "view" && openEntry != null -> EntryViewer(
                     entry = openEntry!!,
                     onBack = { backToList() },
@@ -187,94 +200,10 @@ fun JournalMain(onLock: () -> Unit) {
                     Button(onClick = { editText = ""; editMode = Mode.SECURE; editReplace = null; panel = "new" }) {
                         Text("Add entry")
                     }
+                    Button(onClick = { panel = "import" }) { Text("Import chunk images") }
                 }
             }
         }
     }
 }
 
-/** Tools page: the journal folder and the key card. More tools arrive in a later stage. */
-@Composable
-fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            runCatching { JournalStore.setTree(ctx, uri) }
-            onFolderChosen()
-        }
-    }
-    val label = remember(folderTick) { JournalStore.folderLabel(ctx) }
-    val ok = remember(folderTick) { JournalStore.folderOk(ctx) }
-
-    var cardTick by remember { mutableIntStateOf(0) }
-    var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var cardStatus by remember { mutableStateOf("") }
-    val cardLoaded = remember(cardTick) { Session.card != null }
-    val cardSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { u ->
-        val b = cardBmp
-        if (u != null && b != null) {
-            cardStatus = try {
-                ctx.contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                "Key card saved. Keep it somewhere other than the journal folder."
-            } catch (e: Exception) {
-                "Save failed: ${e.message}"
-            }
-        }
-    }
-    val cardPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
-        if (u != null) {
-            scope.launch {
-                val r = withContext(Dispatchers.Default) {
-                    runCatching { Cistercian.decodeCard(Cistercian.assemble(Scan.readChunksAuto(ctx, u)).symbols) }
-                }
-                r.onSuccess { Session.card = it; cardTick++; cardStatus = "Key card loaded into memory." }
-                    .onFailure { cardStatus = it.message ?: "Could not read that key card" }
-            }
-        }
-    }
-
-    Column(
-        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Button(onClick = onBack) { Text("Back") }
-
-        Text("Journal folder", fontWeight = FontWeight.Bold)
-        Text(
-            when {
-                label == null -> "No folder chosen yet."
-                ok -> "Saving into: $label/${JournalStore.ROOT}"
-                else -> "Cannot open \"$label\" any more. Choose the folder again."
-            }
-        )
-        Button(onClick = { picker.launch(null) }) { Text(if (label == null) "Choose folder" else "Change folder") }
-        Text(
-            "Entries are saved inside a ${JournalStore.ROOT} folder here, in year, month and day folders. " +
-                "Changing the folder does not move entries already saved."
-        )
-
-        Text("Key card", fontWeight = FontWeight.Bold)
-        Text("A second secret for Secure and Ultimate entries. It is kept in memory only, and forgotten when the journal locks.")
-        Button(onClick = {
-            val k = Cistercian.newCardKey()
-            Session.card = k
-            cardBmp = Cistercian.renderCard(Cistercian.encodeCard(k))
-            cardTick++
-            cardStatus = "New key card created. Save it now: it cannot be shown again."
-        }) { Text("Create new key card") }
-        Button(onClick = { cardPicker.launch("image/*") }) { Text("Load key card image or photo") }
-        Button(enabled = cardLoaded, onClick = { Session.card = null; cardBmp = null; cardTick++; cardStatus = "Key card cleared from memory." }) {
-            Text("Forget key card")
-        }
-        Text(if (cardLoaded) "A key card is in memory." else "No key card in memory.")
-        val card = cardBmp
-        if (card != null) {
-            Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
-            Button(onClick = { cardSaver.launch("keycard_${System.currentTimeMillis()}.png") }) { Text("Save key card PNG") }
-        }
-        if (cardStatus.isNotEmpty()) Text(cardStatus)
-
-        Text("The app passphrase, favorite passphrases, advanced options and help arrive in a later stage.")
-    }
-}

@@ -1,0 +1,273 @@
+package com.example.cistercian
+
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+}
+
+@Composable
+private fun ChangeAppPassDialog(onClose: (String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var old by remember { mutableStateOf("") }
+    var new1 by remember { mutableStateOf("") }
+    var new2 by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose(null) },
+        title = { Text("Change app passphrase") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                JournalPassField(old, { old = it }, "Current passphrase")
+                JournalPassField(new1, { new1 = it }, "New passphrase")
+                JournalPassField(new2, { new2 = it }, "Repeat new passphrase")
+                if (error.isNotEmpty()) Text(error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && old.isNotEmpty() && new1.isNotEmpty(),
+                onClick = {
+                    if (new1 != new2) {
+                        error = "The new passphrases differ"
+                    } else {
+                        busy = true
+                        error = ""
+                        scope.launch {
+                            val ok = withContext(Dispatchers.Default) { AppLock.change(ctx, old, new1) }
+                            busy = false
+                            if (ok) onClose("App passphrase changed.") else error = "The current passphrase is wrong"
+                        }
+                    }
+                }
+            ) { Text("Change") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { onClose(null) }) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun FavoriteDialog(index: Int, current: Favorites.Slot?, onClose: (Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    var label by remember { mutableStateOf(current?.label ?: "") }
+    var pass by remember { mutableStateOf("") }
+    var pass2 by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { onClose(false) },
+        title = { Text("Favorite passphrase ${index + 1}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { if (it.length <= 12) label = it },
+                    label = { Text("Short name (shown on the button)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                JournalPassField(pass, { pass = it }, "Passphrase")
+                JournalPassField(pass2, { pass2 = it }, "Repeat passphrase")
+                if (error.isNotEmpty()) Text(error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = pass.isNotEmpty(),
+                onClick = {
+                    if (pass != pass2) {
+                        error = "Passphrases differ"
+                    } else {
+                        runCatching { Favorites.set(ctx, index, label.ifBlank { "Favorite ${index + 1}" }, pass) }
+                            .onSuccess { onClose(true) }
+                            .onFailure { error = "Could not store it: ${it.message}" }
+                    }
+                }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { onClose(false) }) { Text("Cancel") } }
+    )
+}
+
+/** Tools: journal folder, app passphrase, favorite passphrases, key card, advanced options and help. */
+@Composable
+fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, onHelp: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { JournalStore.setTree(ctx, uri) }
+            onFolderChosen()
+        }
+    }
+    val label = remember(folderTick) { JournalStore.folderLabel(ctx) }
+    val ok = remember(folderTick) { JournalStore.folderOk(ctx) }
+
+    var changeDialog by remember { mutableStateOf(false) }
+    var appPassStatus by remember { mutableStateOf("") }
+    var favTick by remember { mutableIntStateOf(0) }
+    var favEdit by remember { mutableStateOf(-1) }
+    val favs = remember(favTick) { Favorites.all(ctx) }
+    var advOpen by remember { mutableStateOf(false) }
+    var advFiles by remember { mutableStateOf(Settings.advFiles(ctx)) }
+    var advShares by remember { mutableStateOf(Settings.advShares(ctx)) }
+
+    var cardTick by remember { mutableIntStateOf(0) }
+    var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var cardStatus by remember { mutableStateOf("") }
+    val cardLoaded = remember(cardTick) { Session.card != null }
+    val cardSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { u ->
+        val b = cardBmp
+        if (u != null && b != null) {
+            cardStatus = try {
+                ctx.contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                "Key card saved. Keep it somewhere other than the journal folder."
+            } catch (e: Exception) {
+                "Save failed: ${e.message}"
+            }
+        }
+    }
+    val cardPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) {
+            scope.launch {
+                val r = withContext(Dispatchers.Default) {
+                    runCatching { Cistercian.decodeCard(Cistercian.assemble(Scan.readChunksAuto(ctx, u)).symbols) }
+                }
+                r.onSuccess { Session.card = it; cardTick++; cardStatus = "Key card loaded into memory." }
+                    .onFailure { cardStatus = it.message ?: "Could not read that key card" }
+            }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Button(onClick = onBack) { Text("Back") }
+            Button(onClick = onHelp) { Text("Help") }
+        }
+
+        SectionTitle("Journal Folder")
+        Text(
+            when {
+                label == null -> "No folder chosen yet."
+                ok -> "Saving into: $label/${JournalStore.ROOT}"
+                else -> "Cannot open \"$label\" any more. Choose the folder again."
+            }
+        )
+        Button(onClick = { picker.launch(null) }) { Text(if (label == null) "Choose folder" else "Change folder") }
+        Text(
+            "Entries are saved inside a ${JournalStore.ROOT} folder here, in year, month and day folders. " +
+                "Changing the folder does not move entries already saved."
+        )
+
+        SectionTitle("App Passphrase")
+        Text("The passphrase that opens the journal from the cover. It only locks the app; each entry has its own passphrase.")
+        Button(onClick = { changeDialog = true }) { Text("Change app passphrase") }
+        if (appPassStatus.isNotEmpty()) Text(appPassStatus)
+
+        SectionTitle("Favorite Passphrases")
+        Text(
+            "Three standard passphrases for Visible words and Puzzle entries, offered as buttons when you save or open one. " +
+                "They are stored encrypted by the Android key store on this device, and are never offered for Secure or Ultimate."
+        )
+        for (i in 0 until Favorites.SLOTS) {
+            val s = favs[i]
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (s != null) "${i + 1}: ${s.label}" else "${i + 1}: empty", Modifier.weight(1f))
+                TextButton(onClick = { favEdit = i }) { Text(if (s != null) "Change" else "Set") }
+                if (s != null) TextButton(onClick = { Favorites.clear(ctx, i); favTick++ }) { Text("Clear") }
+            }
+        }
+
+        SectionTitle("Key Card")
+        Text("A second secret for Secure and Ultimate entries. It is kept in memory only, and forgotten when the journal locks.")
+        Button(onClick = {
+            val k = Cistercian.newCardKey()
+            Session.card = k
+            cardBmp = Cistercian.renderCard(Cistercian.encodeCard(k))
+            cardTick++
+            cardStatus = "New key card created. Save it now: it cannot be shown again."
+        }) { Text("Create new key card") }
+        Button(onClick = { cardPicker.launch("image/*") }) { Text("Load key card image or photo") }
+        Button(enabled = cardLoaded, onClick = { Session.card = null; cardBmp = null; cardTick++; cardStatus = "Key card cleared from memory." }) {
+            Text("Forget key card")
+        }
+        Text(if (cardLoaded) "A key card is in memory." else "No key card in memory.")
+        val card = cardBmp
+        if (card != null) {
+            Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
+            Button(onClick = { cardSaver.launch("keycard_${System.currentTimeMillis()}.png") }) { Text("Save key card PNG") }
+        }
+        if (cardStatus.isNotEmpty()) Text(cardStatus)
+
+        SectionTitle("Advanced Options")
+        Button(onClick = { advOpen = !advOpen }) { Text(if (advOpen) "Hide advanced options" else "Show advanced options") }
+        if (advOpen) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = advFiles, onCheckedChange = { advFiles = it; Settings.setAdvFiles(ctx, it) })
+                Text("Allow a file as the entry (Secure and Ultimate)", Modifier.weight(1f))
+            }
+            Text("Adds a Text / File choice to new entries. The file is compressed, encrypted and turned into chunk images, like a long message.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = advShares, onCheckedChange = { advShares = it; Settings.setAdvShares(ctx, it) })
+                Text("Allow random shares (Secure and Ultimate)", Modifier.weight(1f))
+            }
+            Text(
+                "Adds a shares control (1 to 6) to new entries. Every share is needed to read the entry, and each one alone " +
+                    "reveals nothing. Keep each share in a different place; losing one loses the entry."
+            )
+        }
+    }
+
+    if (changeDialog) {
+        ChangeAppPassDialog { msg ->
+            changeDialog = false
+            if (msg != null) appPassStatus = msg
+        }
+    }
+    if (favEdit >= 0) {
+        FavoriteDialog(favEdit, favs[favEdit]) { saved ->
+            favEdit = -1
+            if (saved) favTick++
+        }
+    }
+}

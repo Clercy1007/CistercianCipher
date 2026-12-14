@@ -1,0 +1,142 @@
+package com.example.cistercian
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
+    "Getting Started" to
+        "Cistercian Journal keeps a diary in which every entry is turned into pictures made of Cistercian numerals, " +
+        "the medieval single-stem number symbols. Only the pictures are saved. Everything happens on your phone, and " +
+        "nothing is sent anywhere.\n\n" +
+        "First run: touch the shield on the cover and set the app passphrase. Then open Tools and choose a journal " +
+        "folder. After that you can add entries.",
+
+    "The Cover and App Passphrase" to
+        "Touch the shield and enter the app passphrase to open the journal. It only locks the app. Each entry has its own " +
+        "passphrase. You can change the app passphrase in Tools. If you forget it, the only way back in is to clear the " +
+        "app's data in Android settings, which resets the lock but does not touch your saved folder.\n\n" +
+        "The journal locks again, and forgets any remembered passphrase and key card, whenever you press Lock, leave " +
+        "the app, or close it. Three wrong tries in a row add a growing delay.",
+
+    "The Calendar" to
+        "Days with entries are filled in, with a small number when there are several. Touch a day to see its entries. " +
+        "Use the arrows to change month, or the arrows beside the date below to step one day at a time. " +
+        "\"Hide calendar\" gives the entry area the whole screen, which helps while typing. Tools, Lock and Exit are " +
+        "in the bar above the calendar.",
+
+    "Writing an Entry" to
+        "1. Select a day and tap Add entry.\n" +
+        "2. Choose a security mode above the text box.\n" +
+        "3. Type the entry. Optionally attach files or record a voice memo.\n" +
+        "4. Tap Encode and save, then enter the passphrase.\n\n" +
+        "Each entry is saved in its own folder inside your journal folder: year, month, day, then the entry. " +
+        "The folder name shows the time and mode, but never the contents.",
+
+    "Security Modes" to
+        "Secure: the entry is compressed and encrypted with AES-256-GCM, using a key made from your passphrase. " +
+        "Error-correction symbols let it survive smudges and misreads.\n\n" +
+        "Ultimate: stronger key stretching (Argon2id) and extra error correction. It takes several seconds and about " +
+        "128 MB of memory.\n\n" +
+        "Words: every word has its own symbol. Anyone with the app can read it unless a passphrase shuffles the symbols. " +
+        "Low security.\n\n" +
+        "Puzzle: every character is written as one of many different symbols, picked at random, which hides letter " +
+        "patterns. An optional passphrase decides which symbols mean what. Low security. Neither low-security mode " +
+        "has an integrity check, and a wrong passphrase gives gibberish instead of an error.",
+
+    "Passphrases" to
+        "Whenever you save or open an entry the app asks for its passphrase. Tick \"Remember until I lock the " +
+        "journal\" to avoid typing it again until then. Use long random words for Secure and Ultimate; Tools has no " +
+        "recovery for a forgotten one.\n\n" +
+        "Favorite passphrases: Tools can store three standard passphrases. They appear as buttons for Words and Puzzle " +
+        "entries only, and are stored encrypted by the Android key store on this device. They are not offered for Secure " +
+        "or Ultimate entries, or when attachments are present.",
+
+    "Reading an Entry" to
+        "Tap an entry in the day list. The first page is the message. Tap Decode, enter the passphrase, and the text " +
+        "appears. Swipe left to see the encoded chunk images one at a time, or use the Message and Images buttons.\n\n" +
+        "Edit as new entry decodes the text into the editor, so you can change it and save it again, with an option to " +
+        "delete the original and its attachments are carried over. Delete this entry removes the whole entry folder after " +
+        "you confirm.",
+
+    "Attachments and Voice Memos" to
+        "Files and voice memos are encrypted with AES-256-GCM using the passphrase you give, and saved in the entry's " +
+        "folder with names matching the entry. The original file name is hidden inside the encrypted data. Files can be " +
+        "up to 50 MB and memos up to 30 minutes.\n\n" +
+        "You can add them while writing, or later from an entry's message page. Save decrypts a file to a place you " +
+        "choose. Play decrypts a voice memo in memory and plays it, without writing the sound to storage. Recording " +
+        "needs the microphone permission; while recording, the sound sits briefly in the app's private cache, then " +
+        "is encrypted and wiped.",
+
+    "Key Card" to
+        "A key card is a second secret for Secure and Ultimate entries and attachments, drawn as a triangle of symbols. " +
+        "Create one in Tools, save the PNG, and keep it away from the journal folder. Tick \"Also require a key card\" when " +
+        "saving to use it; reading then needs both the passphrase and the card. The app holds the card in memory only, " +
+        "so load it again after locking. Lose the card and anything that needed it cannot be recovered.",
+
+    "Advanced Options" to
+        "Tools, then Advanced Options, can switch on two extras for Secure and Ultimate entries.\n\n" +
+        "File as the entry: choose a file instead of typing. It is compressed, encrypted and turned into chunks.\n\n" +
+        "Random shares: split an entry into 2 to 6 shares. Every share is needed to read it, and each alone reveals " +
+        "nothing. Keep shares in different places; losing one loses the entry.",
+
+    "Printing and Scanning" to
+        "Tick \"Also save a printable sheet\" when saving to get all the chunks on a sheet with a white border around each, " +
+        "so you can print it and cut the chunks apart. To read from paper later, photograph one chunk at a time with " +
+        "all four corner brackets visible, on a plain background in good light. Print each chunk at least " +
+        "13 to 16 cm wide.",
+
+    "Importing Chunk Images" to
+        "Select a day and tap Import chunk images to bring in chunks made elsewhere, such as from the original " +
+        "Cistercian Cipher app or from printed pages. Choose the mode they were made with, then add images, sheets, " +
+        "photos or ZIP archives in any order. The app straightens photos, checks that the set is complete, and only " +
+        "then saves it as a new entry on the selected day. If something is missing, it tells you which chunks, and " +
+        "nothing is saved. The images are stored as given, so decode the entry as usual.",
+
+    "Privacy and Safety" to
+        "- Screenshots are blocked inside the app.\n" +
+        "- Folder and file names show dates, times, modes and attachment counts, but not contents.\n" +
+        "- Saved images may be backed up to the cloud if the folder is synced. Choose a folder accordingly.\n" +
+        "- There is no recovery for a lost entry passphrase, key card or share.\n" +
+        "- This app was written for personal use and has not been independently reviewed. For high-stakes secrets, use " +
+        "a reviewed tool such as age or GPG.",
+
+    "Troubleshooting" to
+        "No Add entry button: choose a journal folder in Tools first.\n\n" +
+        "\"Wrong passphrase or damaged image\": check the passphrase, the mode and the images. If the entry used a key " +
+        "card, load it in Tools.\n\n" +
+        "Gibberish in a Words or Puzzle entry: the passphrase is wrong, or one was used and you left it blank.\n\n" +
+        "\"Cannot open the folder\": Android has lost access to it. Choose it again in Tools.\n\n" +
+        "Voice memo will not record: allow the microphone permission for the app in Android settings."
+)
+
+@Composable
+fun JournalHelpScreen(onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("Cistercian Journal Help", style = MaterialTheme.typography.headlineSmall)
+        for ((title, body) in JOURNAL_HELP) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 16.dp)
+            )
+            Text(body)
+        }
+        Button(onClick = onClose, modifier = Modifier.padding(top = 16.dp)) { Text("Close Help") }
+    }
+}

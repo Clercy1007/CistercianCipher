@@ -1,14 +1,11 @@
 package com.example.cistercian
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Column
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateListOf
-import java.io.File
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,10 +14,14 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 
 class PendingFile(val uri: Uri, val name: String, val size: Long)
@@ -73,10 +75,30 @@ fun NewEntryPanel(
     val files = remember { mutableStateListOf<PendingFile>() }
     val voices = remember { mutableStateListOf<File>() }
     val hasAttachments = files.isNotEmpty() || voices.isNotEmpty()
+
+    val advFiles = remember { Settings.advFiles(ctx) }
+    val advShares = remember { Settings.advShares(ctx) }
+    val strong = mode == Mode.SECURE || mode == Mode.ULTIMATE
+    var shares by remember { mutableIntStateOf(1) }
+    var asFile by remember { mutableStateOf(false) }
+    var contentUri by remember { mutableStateOf<Uri?>(null) }
+    var contentName by remember { mutableStateOf("") }
+    var contentSize by remember { mutableStateOf(-1L) }
+    val useFile = asFile && strong && advFiles
+    val nShares = if (strong && advShares) shares else 1
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             val (n, s) = Attachments.describe(ctx, u)
             if (s > Vault.MAX_FILE) status = "\"$n\" is larger than 50 MB." else files.add(PendingFile(u, n, s))
+        }
+    }
+    val contentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            val (n, s) = Attachments.describe(ctx, u)
+            contentUri = u
+            contentName = n
+            contentSize = s
         }
     }
     DisposableEffect(Unit) { onDispose { voices.forEach { VoiceRecorder.wipe(it) } } }
@@ -96,29 +118,57 @@ fun NewEntryPanel(
             }
         }
         Text(modeNote(mode), fontSize = 12.sp)
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            label = { Text("Entry") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp)
-        )
+
+        if (strong && advShares) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (shares == 1) "Random shares: off" else "Random shares: $shares")
+                OutlinedButton(onClick = { if (shares > 1) shares-- }, contentPadding = PaddingValues(8.dp)) { Text("-") }
+                OutlinedButton(onClick = { if (shares < 6) shares++ }, contentPadding = PaddingValues(8.dp)) { Text("+") }
+            }
+            if (shares > 1) {
+                Text("The entry is split into $shares shares. All of them are needed to read it, and each alone reveals nothing.", fontSize = 12.sp)
+            }
+        }
+        if (strong && advFiles) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = !asFile, onClick = { asFile = false })
+                Text("Text")
+                RadioButton(selected = asFile, onClick = { asFile = true })
+                Text("File as the entry")
+            }
+        }
+        if (useFile) {
+            Button(onClick = { contentPicker.launch(arrayOf("*/*")) }) { Text("Choose file") }
+            Text(
+                if (contentUri == null) "No file chosen. Small text files work best."
+                else "Selected: $contentName" + (if (contentSize >= 0) " ($contentSize bytes)" else "")
+            )
+        } else {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Entry") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp)
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = sheet, onCheckedChange = { sheet = it })
             Text("Also save a printable sheet")
         }
+
         Text("Attachments (encrypted with this entry's passphrase)")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = !busy && !finished, onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Attach file") }
         }
         if (!busy && !finished) VoiceRecorderControls { voices.add(it) }
         for (f in files.toList()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(f.name + (if (f.size >= 0) " (" + maxOf(1L, f.size / 1024) + " KB)" else ""), Modifier.weight(1f))
                 TextButton(enabled = !busy && !finished, onClick = { files.remove(f) }) { Text("Remove") }
             }
         }
         for ((i, v) in voices.toList().withIndex()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Voice memo " + (i + 1), Modifier.weight(1f))
                 TextButton(enabled = !busy && !finished, onClick = { voices.remove(v); VoiceRecorder.wipe(v) }) { Text("Remove") }
             }
@@ -129,11 +179,12 @@ fun NewEntryPanel(
                 Text("Delete the original entry after saving")
             }
         }
+        val ready = if (useFile) contentUri != null else text.isNotBlank()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (finished) {
                 Button(onClick = onSaved) { Text("Done") }
             } else {
-                Button(enabled = text.isNotBlank() && !busy, onClick = { ask = true }) { Text("Encode and save") }
+                Button(enabled = ready && !busy, onClick = { ask = true }) { Text("Encode and save") }
                 TextButton(enabled = !busy, onClick = onCancel) { Text("Cancel") }
             }
         }
@@ -155,7 +206,11 @@ fun NewEntryPanel(
                 status = "Encoding..."
                 val card = if (useCard) Session.card else null
                 scope.launch {
-                    val r = EntryOps.save(ctx, date, mode, text, pass, card, sheet)
+                    val r = EntryOps.save(
+                        ctx, date, mode, text,
+                        if (useFile) contentUri else null, contentName,
+                        pass, card, sheet, nShares
+                    )
                     val dir = r.getOrNull()
                     if (dir == null) {
                         busy = false

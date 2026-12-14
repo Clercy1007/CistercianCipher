@@ -28,6 +28,11 @@ object JournalStore {
     const val ROOT = "CistercianJournal"
     private val ENTRY = Regex("entry_(\\d{6})_(secure|ultimate|visible|puzzle)")
 
+    fun isImage(n: String): Boolean {
+        val l = n.lowercase()
+        return l.endsWith(".png") || l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".webp")
+    }
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun treeUri(ctx: Context): Uri? = prefs(ctx).getString(K_TREE, null)?.let { Uri.parse(it) }
@@ -108,7 +113,7 @@ object JournalStore {
             for (f in e.listFiles()) {
                 val fn = f.name ?: continue
                 when {
-                    fn.endsWith(".png") && !fn.contains("sheet") -> chunks++
+                    isImage(fn) && !fn.contains("sheet") -> chunks++
                     fn.endsWith(".enc") && fn.contains("_voice") -> voices++
                     fn.endsWith(".enc") && fn.contains("_file") -> files++
                 }

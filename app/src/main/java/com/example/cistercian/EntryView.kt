@@ -2,6 +2,8 @@ package com.example.cistercian
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +46,12 @@ private fun ChunkImage(file: DocumentFile) {
     val bmp by produceState<Bitmap?>(null, file.uri) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                ctx.contentResolver.openInputStream(file.uri)?.use { BitmapFactory.decodeStream(it) }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(file.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                ctx.contentResolver.openInputStream(file.uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             }.getOrNull()
         }
     }
@@ -75,7 +82,18 @@ fun EntryViewer(
         value = withContext(Dispatchers.IO) { runCatching { EntryOps.chunkFiles(entry) }.getOrDefault(emptyList()) }
     }
     val pager = rememberPagerState(pageCount = { 1 + files.size })
-    var decoded by remember(entry) { mutableStateOf<String?>(null) }
+    var decoded by remember(entry) { mutableStateOf<Decoded?>(null) }
+    val fileSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { dest ->
+        val d = decoded
+        if (dest != null && d is Decoded.File) {
+            status = try {
+                ctx.contentResolver.openOutputStream(dest)!!.use { it.write(d.data) }
+                "Saved ${d.name}"
+            } catch (e: Exception) {
+                "Save failed: ${e.message}"
+            }
+        }
+    }
     var status by remember(entry) { mutableStateOf("") }
     var busy by remember(entry) { mutableStateOf(false) }
     var ask by remember(entry) { mutableStateOf(false) }
@@ -109,10 +127,23 @@ fun EntryViewer(
                         Text("This entry is encrypted. Decode it to read it.")
                         Button(enabled = !busy, onClick = { ask = true }) { Text("Decode") }
                     } else {
-                        SelectionContainer { Text(d) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onEdit(d) }) { Text("Edit as new entry") }
-                            TextButton(onClick = { decoded = null }) { Text("Hide") }
+                        when (d) {
+                            is Decoded.Text -> {
+                                SelectionContainer { Text(d.text) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { onEdit(d.text) }) { Text("Edit as new entry") }
+                                    TextButton(onClick = { decoded = null }) { Text("Hide") }
+                                }
+                            }
+                            is Decoded.File -> {
+                                Text("File: ${d.name} (${d.data.size} bytes)")
+                                val preview = FileCodec.previewText(d.data)
+                                if (preview != null) SelectionContainer { Text(preview) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { fileSaver.launch(d.name) }) { Text("Save file") }
+                                    TextButton(onClick = { decoded = null }) { Text("Hide") }
+                                }
+                            }
                         }
                     }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

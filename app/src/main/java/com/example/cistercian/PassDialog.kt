@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +62,7 @@ fun PassphraseDialog(
             }
         }
     }
+    val favs = remember { if (lowMode && !requireText) Favorites.all(ctx).filterNotNull() else emptyList() }
     val needRepeat = encoding && pass.isNotEmpty() && pass != Session.remembered
     val valid = (optional || pass.isNotEmpty()) && (!needRepeat || pass == pass2) && (!usesCard || !useCard || cardLoaded)
 
@@ -70,6 +75,18 @@ fun PassphraseDialog(
                     pass, { pass = it },
                     if (optional) "Passphrase (optional)" else "Passphrase"
                 )
+                if (favs.isNotEmpty()) {
+                    Text("Favorite passphrases")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (f in favs) {
+                            OutlinedButton(
+                                onClick = { pass = f.pass; pass2 = f.pass },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(4.dp)
+                            ) { Text(f.label, maxLines = 1) }
+                        }
+                    }
+                }
                 if (needRepeat) JournalPassField(pass2, { pass2 = it }, "Repeat passphrase")
                 if (requireText && lowMode) {
                     Text("Attachments are always encrypted, so a passphrase is required.")
