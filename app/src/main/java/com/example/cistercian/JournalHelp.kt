@@ -33,7 +33,7 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
     "The Calendar" to
         "Days with entries are filled in, with a small number when there are several. Touch a day to see its entries. " +
         "Use the arrows to change month, or the arrows beside the date below to step one day at a time. " +
-        "\The calendar folds away by itself when you pick a day, add an entry or open one, giving the entry frame the whole screen; tap Show calendar to bring it back. Each part of the screen is a frame, and only the frames scroll, never the page. Tools, Lock and Exit are " +
+        "The calendar folds away by itself when you pick a day, add an entry or open one, giving the entry frame the whole screen; tap Show calendar to bring it back. Each part of the screen is a frame, and only the frames scroll, never the page. Tools, Lock and Exit are " +
         "in the bar above the calendar.",
 
     "Writing an Entry" to
