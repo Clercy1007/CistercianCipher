@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +52,7 @@ private fun modeLabel(m: Mode) = when (m) {
 }
 
 private fun summary(e: EntryInfo): String {
-    val sb = StringBuilder("${e.time}  |  ${modeLabel(e.mode)}  |  ${e.chunks} chunk(s)")
+    val sb = StringBuilder("${e.time}  |  ${modeLabel(e.mode)}  |  ${e.chunks} cipher chunk(s)")
     if (e.files > 0) sb.append("  |  ${e.files} file(s)")
     if (e.voices > 0) sb.append("  |  ${e.voices} voice memo(s)")
     return sb.toString()
@@ -65,7 +66,7 @@ fun JournalMain(onLock: () -> Unit) {
     val today = remember { LocalDate.now() }
     var selected by remember { mutableStateOf(today) }
     var month by remember { mutableStateOf(YearMonth.from(today)) }
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(true) }
     var screen by remember { mutableStateOf("main") }
     var panel by remember { mutableStateOf("list") }
     var openEntry by remember { mutableStateOf<EntryInfo?>(null) }
@@ -112,7 +113,7 @@ fun JournalMain(onLock: () -> Unit) {
         folderTick++
     }
 
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -128,19 +129,25 @@ fun JournalMain(onLock: () -> Unit) {
             }
         }
         AnimatedVisibility(visible = expanded) {
-            MonthCalendar(
-                month = month,
-                selected = selected,
-                today = today,
-                counts = counts,
-                onPrev = { month = month.minusMonths(1) },
-                onNext = { month = month.plusMonths(1) },
-                onSelect = { selected = it; if (panel != "list") backToList() }
-            )
+            Frame(Modifier.fillMaxWidth()) {
+                MonthCalendar(
+                    month = month,
+                    selected = selected,
+                    today = today,
+                    counts = counts,
+                    onPrev = { month = month.minusMonths(1) },
+                    onNext = { month = month.plusMonths(1) },
+                    onSelect = {
+                        selected = it
+                        expanded = false
+                        if (panel != "list") backToList()
+                    }
+                )
+            }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
+        Frame(Modifier.weight(1f).fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -148,62 +155,66 @@ fun JournalMain(onLock: () -> Unit) {
                 Text(selected.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy")), fontWeight = FontWeight.Bold)
                 TextButton(onClick = { selected = selected.plusDays(1); month = YearMonth.from(selected); if (panel != "list") backToList() }) { Text(">") }
             }
-            when {
-                !folderOk -> Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a journal folder in Tools before adding or reading entries.")
-                    Button(onClick = { screen = "tools" }) { Text("Open Tools") }
-                }
-                panel == "new" -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    NewEntryPanel(
-                        date = selected,
-                        initialText = editText,
-                        initialMode = editMode,
-                        replace = editReplace,
-                        onSaved = { editText = ""; backToList() },
-                        onCancel = { editText = ""; backToList() },
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    !folderOk -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Choose a journal folder in Tools before adding or reading entries.")
+                        Button(onClick = { screen = "tools" }) { Text("Open Tools") }
+                    }
+                    panel == "new" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        NewEntryPanel(
+                            date = selected,
+                            initialText = editText,
+                            initialMode = editMode,
+                            replace = editReplace,
+                            onSaved = { editText = ""; backToList() },
+                            onCancel = { editText = ""; backToList() },
+                            onOpenTools = { screen = "tools" }
+                        )
+                    }
+                    panel == "import" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        ImportPanel(date = selected, onDone = { backToList() }, onCancel = { backToList() })
+                    }
+                    panel == "view" && openEntry != null -> EntryViewer(
+                        entry = openEntry!!,
+                        onBack = { backToList() },
+                        onEdit = { text ->
+                            editText = text
+                            editMode = openEntry!!.mode
+                            editReplace = openEntry
+                            panel = "new"
+                        },
+                        onDeleted = { backToList() },
                         onOpenTools = { screen = "tools" }
                     )
-                }
-                panel == "import" -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    ImportPanel(date = selected, onDone = { backToList() }, onCancel = { backToList() })
-                }
-                panel == "view" && openEntry != null -> EntryViewer(
-                    entry = openEntry!!,
-                    onBack = { backToList() },
-                    onEdit = { text ->
-                        editText = text
-                        editMode = openEntry!!.mode
-                        editReplace = openEntry
-                        panel = "new"
-                    },
-                    onDeleted = { backToList() },
-                    onOpenTools = { screen = "tools" }
-                )
-                else -> Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (entries.isEmpty()) {
-                        Text("No entries on this day.")
-                    } else {
-                        for (e in entries) {
-                            Text(
-                                summary(e),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { openEntry = e; panel = "view" }
-                                    .padding(vertical = 10.dp)
-                            )
+                    else -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (entries.isEmpty()) {
+                            Text("No entries on this day.")
+                        } else {
+                            for (e in entries) {
+                                Text(
+                                    summary(e),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { openEntry = e; panel = "view"; expanded = false }
+                                        .padding(vertical = 10.dp)
+                                )
+                            }
                         }
+                        Button(onClick = { editText = ""; editMode = Mode.SECURE; editReplace = null; panel = "new"; expanded = false }) {
+                            Text("Add entry")
+                        }
+                        Button(onClick = { panel = "import"; expanded = false }) { Text("Import Cipher Images") }
                     }
-                    Button(onClick = { editText = ""; editMode = Mode.SECURE; editReplace = null; panel = "new" }) {
-                        Text("Add entry")
-                    }
-                    Button(onClick = { panel = "import" }) { Text("Import chunk images") }
                 }
             }
         }
     }
 }
-

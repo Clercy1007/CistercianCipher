@@ -17,6 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -176,85 +178,98 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    val tabs = listOf("Folder", "Passphrases", "Key Card", "Advanced")
+    var tab by remember { mutableIntStateOf(0) }
+
+    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Button(onClick = onBack) { Text("Back") }
             Button(onClick = onHelp) { Text("Help") }
         }
-
-        SectionTitle("Journal Folder")
-        Text(
-            when {
-                label == null -> "No folder chosen yet."
-                ok -> "Saving into: $label/${JournalStore.ROOT}"
-                else -> "Cannot open \"$label\" any more. Choose the folder again."
-            }
-        )
-        Button(onClick = { picker.launch(null) }) { Text(if (label == null) "Choose folder" else "Change folder") }
-        Text(
-            "Entries are saved inside a ${JournalStore.ROOT} folder here, in year, month and day folders. " +
-                "Changing the folder does not move entries already saved."
-        )
-
-        SectionTitle("App Passphrase")
-        Text("The passphrase that opens the journal from the cover. It only locks the app; each entry has its own passphrase.")
-        Button(onClick = { changeDialog = true }) { Text("Change app passphrase") }
-        if (appPassStatus.isNotEmpty()) Text(appPassStatus)
-
-        SectionTitle("Favorite Passphrases")
-        Text(
-            "Three standard passphrases for Visible words and Puzzle entries, offered as buttons when you save or open one. " +
-                "They are stored encrypted by the Android key store on this device, and are never offered for Secure or Ultimate."
-        )
-        for (i in 0 until Favorites.SLOTS) {
-            val s = favs[i]
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (s != null) "${i + 1}: ${s.label}" else "${i + 1}: empty", Modifier.weight(1f))
-                TextButton(onClick = { favEdit = i }) { Text(if (s != null) "Change" else "Set") }
-                if (s != null) TextButton(onClick = { Favorites.clear(ctx, i); favTick++ }) { Text("Clear") }
-            }
+        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
+        Frame(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when (tab) {
+                    0 -> {
+                        Text("Journal Folder", fontWeight = FontWeight.Bold)
+                        Text(
+                            when {
+                                label == null -> "No folder chosen yet."
+                                ok -> "Saving into: $label/${JournalStore.ROOT}"
+                                else -> "Cannot open \"$label\" any more. Choose the folder again."
+                            }
+                        )
+                        Button(onClick = { picker.launch(null) }) { Text(if (label == null) "Choose folder" else "Change folder") }
+                        Text(
+                            "Entries are saved inside a ${JournalStore.ROOT} folder here, in year, month and day folders. " +
+                                "Changing the folder does not move entries already saved."
+                        )
+                    }
+                    1 -> {
+                        Text("App Passphrase", fontWeight = FontWeight.Bold)
+                        Text("The passphrase that opens the journal from the cover. It only locks the app; each entry has its own passphrase.")
+                        Button(onClick = { changeDialog = true }) { Text("Change app passphrase") }
+                        if (appPassStatus.isNotEmpty()) Text(appPassStatus)
 
-        SectionTitle("Key Card")
-        Text("A second secret for Secure and Ultimate entries. It is kept in memory only, and forgotten when the journal locks.")
-        Button(onClick = {
-            val k = Cistercian.newCardKey()
-            Session.card = k
-            cardBmp = Cistercian.renderCard(Cistercian.encodeCard(k))
-            cardTick++
-            cardStatus = "New key card created. Save it now: it cannot be shown again."
-        }) { Text("Create new key card") }
-        Button(onClick = { cardPicker.launch("image/*") }) { Text("Load key card image or photo") }
-        Button(enabled = cardLoaded, onClick = { Session.card = null; cardBmp = null; cardTick++; cardStatus = "Key card cleared from memory." }) {
-            Text("Forget key card")
-        }
-        Text(if (cardLoaded) "A key card is in memory." else "No key card in memory.")
-        val card = cardBmp
-        if (card != null) {
-            Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
-            Button(onClick = { cardSaver.launch("keycard_${System.currentTimeMillis()}.png") }) { Text("Save key card PNG") }
-        }
-        if (cardStatus.isNotEmpty()) Text(cardStatus)
-
-        SectionTitle("Advanced Options")
-        Button(onClick = { advOpen = !advOpen }) { Text(if (advOpen) "Hide advanced options" else "Show advanced options") }
-        if (advOpen) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = advFiles, onCheckedChange = { advFiles = it; Settings.setAdvFiles(ctx, it) })
-                Text("Allow a file as the entry (Secure and Ultimate)", Modifier.weight(1f))
+                        SectionTitle("Favorite Passphrases")
+                        Text(
+                            "Three standard passphrases for Visible words and Puzzle entries, offered as buttons when you save or open one. " +
+                                "They are stored encrypted by the Android key store on this device, and are never offered for Secure or Ultimate."
+                        )
+                        for (i in 0 until Favorites.SLOTS) {
+                            val s = favs[i]
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if (s != null) "${i + 1}: ${s.label}" else "${i + 1}: empty", Modifier.weight(1f))
+                                TextButton(onClick = { favEdit = i }) { Text(if (s != null) "Change" else "Set") }
+                                if (s != null) TextButton(onClick = { Favorites.clear(ctx, i); favTick++ }) { Text("Clear") }
+                            }
+                        }
+                    }
+                    2 -> {
+                        Text("Key Card", fontWeight = FontWeight.Bold)
+                        Text("A second secret for Secure and Ultimate entries. It is kept in memory only, and forgotten when the journal locks.")
+                        Button(onClick = {
+                            val k = Cistercian.newCardKey()
+                            Session.card = k
+                            cardBmp = Cistercian.renderCard(Cistercian.encodeCard(k))
+                            cardTick++
+                            cardStatus = "New key card created. Save it now: it cannot be shown again."
+                        }) { Text("Create new key card") }
+                        Button(onClick = { cardPicker.launch("image/*") }) { Text("Load key card image or photo") }
+                        Button(enabled = cardLoaded, onClick = { Session.card = null; cardBmp = null; cardTick++; cardStatus = "Key card cleared from memory." }) {
+                            Text("Forget key card")
+                        }
+                        Text(if (cardLoaded) "A key card is in memory." else "No key card in memory.")
+                        val card = cardBmp
+                        if (card != null) {
+                            Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
+                            Button(onClick = { cardSaver.launch("keycard_${System.currentTimeMillis()}.png") }) { Text("Save key card PNG") }
+                        }
+                        if (cardStatus.isNotEmpty()) Text(cardStatus)
+                    }
+                    else -> {
+                        Text("Advanced Options", fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = advFiles, onCheckedChange = { advFiles = it; Settings.setAdvFiles(ctx, it) })
+                            Text("Allow a file as the entry (Secure and Ultimate)", Modifier.weight(1f))
+                        }
+                        Text("Adds a Text / File choice to new entries. The file is compressed, encrypted and turned into cipher images, like a long message.")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = advShares, onCheckedChange = { advShares = it; Settings.setAdvShares(ctx, it) })
+                            Text("Allow random shares (Secure and Ultimate)", Modifier.weight(1f))
+                        }
+                        Text(
+                            "Adds a shares control (1 to 6) to new entries. Every share is needed to read the entry, and each one alone " +
+                                "reveals nothing. Keep each share in a different place; losing one loses the entry."
+                        )
+                    }
+                }
             }
-            Text("Adds a Text / File choice to new entries. The file is compressed, encrypted and turned into chunk images, like a long message.")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = advShares, onCheckedChange = { advShares = it; Settings.setAdvShares(ctx, it) })
-                Text("Allow random shares (Secure and Ultimate)", Modifier.weight(1f))
-            }
-            Text(
-                "Adds a shares control (1 to 6) to new entries. Every share is needed to read the entry, and each one alone " +
-                    "reveals nothing. Keep each share in a different place; losing one loses the entry."
-            )
         }
     }
 

@@ -57,7 +57,7 @@ private fun ChunkImage(file: DocumentFile) {
     }
     val b = bmp
     if (b != null) {
-        Image(b.asImageBitmap(), contentDescription = "Encoded chunk", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+        Image(b.asImageBitmap(), contentDescription = "Cipher chunk", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
     } else {
         Text("Loading...")
     }
@@ -107,12 +107,12 @@ fun EntryViewer(
                 TextButton(
                     enabled = files.isNotEmpty(),
                     onClick = { scope.launch { pager.animateScrollToPage(1) } }
-                ) { Text("Images") }
+                ) { Text("Cipher Images") }
             }
         }
         Text(
-            if (pager.currentPage == 0) "Message  |  swipe left for the encoded images"
-            else "Chunk ${pager.currentPage} of ${files.size}  |  swipe to move",
+            if (pager.currentPage == 0) "Message  |  swipe left for the cipher images"
+            else "Cipher chunk ${pager.currentPage} of ${files.size}  |  swipe to move",
             modifier = Modifier.padding(horizontal = 12.dp),
             fontWeight = FontWeight.Bold
         )
@@ -183,7 +183,7 @@ fun EntryViewer(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this entry?") },
-            text = { Text("The chunk images and any attachments in this entry's folder are removed. This cannot be undone.") },
+            text = { Text("The cipher images and any attachments in this entry's folder are removed. This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

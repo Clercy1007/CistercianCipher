@@ -33,7 +33,7 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
     "The Calendar" to
         "Days with entries are filled in, with a small number when there are several. Touch a day to see its entries. " +
         "Use the arrows to change month, or the arrows beside the date below to step one day at a time. " +
-        "\"Hide calendar\" gives the entry area the whole screen, which helps while typing. Tools, Lock and Exit are " +
+        "\The calendar folds away by itself when you pick a day, add an entry or open one, giving the entry frame the whole screen; tap Show calendar to bring it back. Each part of the screen is a frame, and only the frames scroll, never the page. Tools, Lock and Exit are " +
         "in the bar above the calendar.",
 
     "Writing an Entry" to
@@ -65,7 +65,7 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
 
     "Reading an Entry" to
         "Tap an entry in the day list. The first page is the message. Tap Decode, enter the passphrase, and the text " +
-        "appears. Swipe left to see the encoded chunk images one at a time, or use the Message and Images buttons.\n\n" +
+        "appears. Swipe left to see the cipher images one at a time, or use the Message and Cipher Images buttons.\n\n" +
         "Edit as new entry decodes the text into the editor, so you can change it and save it again, with an option to " +
         "delete the original and its attachments are carried over. Delete this entry removes the whole entry folder after " +
         "you confirm.",
@@ -87,21 +87,21 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
 
     "Advanced Options" to
         "Tools, then Advanced Options, can switch on two extras for Secure and Ultimate entries.\n\n" +
-        "File as the entry: choose a file instead of typing. It is compressed, encrypted and turned into chunks.\n\n" +
+        "File as the entry: choose a file instead of typing. It is compressed, encrypted and turned into cipher chunks.\n\n" +
         "Random shares: split an entry into 2 to 6 shares. Every share is needed to read it, and each alone reveals " +
         "nothing. Keep shares in different places; losing one loses the entry.",
 
     "Printing and Scanning" to
-        "Tick \"Also save a printable sheet\" when saving to get all the chunks on a sheet with a white border around each, " +
-        "so you can print it and cut the chunks apart. To read from paper later, photograph one chunk at a time with " +
-        "all four corner brackets visible, on a plain background in good light. Print each chunk at least " +
+        "Tick \"Also save a printable sheet\" when saving to get all the cipher chunks on a sheet with a white border around each, " +
+        "so you can print it and cut the cipher chunks apart. To read from paper later, photograph one cipher chunk at a time with " +
+        "all four corner brackets visible, on a plain background in good light. Print each cipher chunk at least " +
         "13 to 16 cm wide.",
 
-    "Importing Chunk Images" to
-        "Select a day and tap Import chunk images to bring in chunks made elsewhere, such as from the original " +
+    "Importing Cipher Images" to
+        "Select a day and tap Import Cipher Images to bring in cipher chunks made elsewhere, such as from the original " +
         "Cistercian Cipher app or from printed pages. Choose the mode they were made with, then add images, sheets, " +
         "photos or ZIP archives in any order. The app straightens photos, checks that the set is complete, and only " +
-        "then saves it as a new entry on the selected day. If something is missing, it tells you which chunks, and " +
+        "then saves it as a new entry on the selected day. If something is missing, it tells you which cipher chunks, and " +
         "nothing is saved. The images are stored as given, so decode the entry as usual.",
 
     "Privacy and Safety" to

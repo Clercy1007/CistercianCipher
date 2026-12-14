@@ -119,7 +119,7 @@ object EntryOps {
         withContext(Dispatchers.Default) {
             runCatching {
                 val files = chunkFiles(e)
-                require(files.isNotEmpty()) { "This entry has no chunk images" }
+                require(files.isNotEmpty()) { "This entry has no cipher images" }
                 val found = ArrayList<Chunk>()
                 for (f in files) found.addAll(Scan.readChunksAuto(ctx, f.uri))
                 val a = Cistercian.assemble(found)

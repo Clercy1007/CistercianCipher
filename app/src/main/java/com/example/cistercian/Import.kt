@@ -127,11 +127,11 @@ object Importer {
                 }
             }
             val badNote = if (bad.isEmpty()) "" else "\nCould not read: " + bad.joinToString(", ")
-            require(found.isNotEmpty()) { "No readable chunk images found.$badNote" }
+            require(found.isNotEmpty()) { "No readable cipher images found.$badNote" }
             try {
                 Cistercian.assemble(found)
             } catch (e: Exception) {
-                throw IllegalArgumentException((e.message ?: "The chunks are not a complete set") + badNote)
+                throw IllegalArgumentException((e.message ?: "The cipher chunks are not a complete set") + badNote)
             }
             onProgress("Saving the entry...")
             val dir = JournalStore.newEntryDir(ctx, date, LocalTime.now(), mode)
@@ -183,13 +183,13 @@ fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Import chunk images", fontWeight = FontWeight.Bold)
+        Text("Import Cipher Images", fontWeight = FontWeight.Bold)
         Text(
-            "Add the chunk images, sheets, photos or ZIPs of one entry, in any order. When they form a complete set " +
+            "Add the cipher images, sheets, photos or ZIPs of one entry, in any order. When they form a complete set " +
                 "they are saved as a new entry on this day.",
             fontSize = 12.sp
         )
-        Text("Mode the chunks were made with:")
+        Text("Mode the cipher chunks were made with:")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (m in Mode.values()) {
                 if (m == mode) {
