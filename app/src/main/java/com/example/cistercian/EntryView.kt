@@ -82,6 +82,7 @@ fun EntryViewer(
         value = withContext(Dispatchers.IO) { runCatching { EntryOps.chunkFiles(entry) }.getOrDefault(emptyList()) }
     }
     val pager = rememberPagerState(pageCount = { 1 + files.size })
+    var status by remember(entry) { mutableStateOf("") }
     var decoded by remember(entry) { mutableStateOf<Decoded?>(null) }
     val fileSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { dest ->
         val d = decoded
@@ -94,7 +95,6 @@ fun EntryViewer(
             }
         }
     }
-    var status by remember(entry) { mutableStateOf("") }
     var busy by remember(entry) { mutableStateOf(false) }
     var ask by remember(entry) { mutableStateOf(false) }
     var confirmDelete by remember(entry) { mutableStateOf(false) }
