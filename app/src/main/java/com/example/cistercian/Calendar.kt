@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,8 +83,12 @@ fun MonthCalendar(
                                 .weight(1f)
                                 .aspectRatio(1f)
                                 .padding(2.dp)
+                                .then(if (n > 0) Modifier.shadow(3.dp, CircleShape) else Modifier)
                                 .clip(CircleShape)
-                                .background(if (n > 0) filled else Color.Transparent)
+                                .background(
+                                    if (n > 0) Brush.verticalGradient(listOf(filled.tint(0.3f), filled.shade(0.12f)))
+                                    else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                )
                                 .then(border)
                                 .clickable { onSelect(date) },
                             contentAlignment = Alignment.Center

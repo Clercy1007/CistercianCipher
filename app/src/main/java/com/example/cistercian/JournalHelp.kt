@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,10 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "Use the arrows to change month, or the arrows beside the date below to step one day at a time. " +
         "The calendar folds away by itself when you pick a day, add an entry or open one, giving the entry frame the whole screen; tap Show calendar to bring it back. Each part of the screen is a frame, and only the frames scroll, never the page. Tools, Lock and Exit are " +
         "in the bar above the calendar.",
+
+    "Appearance" to
+        "Tools, then General, lets you choose Light, Dark or Follow the system. The change applies at once. Buttons are " +
+        "raised and sink when pressed, and the frames are embossed, so you can tell at a glance what can be pressed.",
 
     "Writing an Entry" to
         "1. Select a day and tap Add entry.\n" +

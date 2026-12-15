@@ -15,13 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -182,7 +180,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
-    val tabs = listOf("Folder", "Passphrases", "Key Card", "Titles", "Advanced")
+    val tabs = listOf("General", "Passphrases", "Key Card", "Titles", "Advanced")
     var tab by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -213,6 +211,16 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                             "Entries are saved inside a ${JournalStore.ROOT} folder here, in year, month and day folders. " +
                                 "Changing the folder does not move entries already saved."
                         )
+                        SectionTitle("Appearance")
+                        for ((v, name) in listOf(0 to "Follow the system", 1 to "Light", 2 to "Dark")) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = Settings.themeMode == v,
+                                    onClick = { Settings.setTheme(ctx, v) }
+                                )
+                                Text(name)
+                            }
+                        }
                     }
                     1 -> {
                         Text("App Passphrase", fontWeight = FontWeight.Bold)
