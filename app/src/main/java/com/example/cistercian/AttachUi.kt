@@ -42,6 +42,7 @@ private sealed interface AttachAction {
     class ViewImage(val item: AttachInfo) : AttachAction
     class AddFile(val uri: Uri, val name: String) : AttachAction
     class AddLocal(val file: File, val tag: String, val kind: Int, val name: String) : AttachAction
+    class Reprocess(val item: AttachInfo, val bg: BgSpec) : AttachAction
 }
 
 private fun kb(size: Long) = if (size < 0) "" else " (" + maxOf(1L, size / 1024) + " KB)"
@@ -107,6 +108,7 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
     var pendingSave by remember { mutableStateOf<Vault.Opened?>(null) }
     var deleteItem by remember { mutableStateOf<AttachInfo?>(null) }
     var camera by remember { mutableStateOf<CaptureKind?>(null) }
+    var bgChoiceFor by remember { mutableStateOf<AttachInfo?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
@@ -142,7 +144,7 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
         for (item in items) {
             val label = when (item.kind) {
                 Vault.KIND_VOICE -> "Voice memo "
-                Vault.KIND_VIDEO -> "Video log "
+                Vault.KIND_VIDEO -> if (item.bg) "Video log (background) " else "Video log "
                 else -> "File "
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -152,6 +154,9 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
                     TextButton(enabled = !busy, onClick = { action = AttachAction.Decrypt(item) }) { Text("Save") }
                 } else {
                     TextButton(enabled = !busy, onClick = { action = AttachAction.Play(item) }) { Text("Play") }
+                    if (item.kind == Vault.KIND_VIDEO && !item.bg) {
+                        TextButton(enabled = !busy, onClick = { bgChoiceFor = item }) { Text("Background") }
+                    }
                 }
                 TextButton(enabled = !busy, onClick = { deleteItem = item }) { Text("Delete") }
             }
@@ -204,6 +209,14 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
         }
     }
 
+    val choosing = bgChoiceFor
+    if (choosing != null) {
+        BackgroundChoiceDialog(
+            onChoose = { spec -> bgChoiceFor = null; action = AttachAction.Reprocess(choosing, spec) },
+            onCancel = { bgChoiceFor = null }
+        )
+    }
+
     val a = action
     if (a != null) {
         val adding = a is AttachAction.AddFile || a is AttachAction.AddLocal
@@ -213,7 +226,10 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
             mode = Mode.SECURE,
             onOpenTools = { action = null; onOpenTools() },
             onCancel = {
-                if (a is AttachAction.AddLocal) VoiceRecorder.wipe(a.file)
+                if (a is AttachAction.AddLocal) {
+                    VoiceRecorder.wipe(a.file)
+                    MaskStore.drop(a.file.absolutePath)
+                }
                 action = null
             },
             onDone = { pass, useCard ->
@@ -280,10 +296,24 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
                             if (r.isSuccess) { tick++; onChanged() }
                         }
                         is AttachAction.AddLocal -> {
-                            val r = Attachments.addLocal(ctx, entry.folder, a.file, a.tag, a.kind, a.name, pass, card)
+                            val r = if (a.kind == Vault.KIND_VIDEO) {
+                                Attachments.addVideo(ctx, entry.folder, a.file, a.name, pass, card, Settings.keepOriginal) { msg -> status = msg }
+                            } else {
+                                Attachments.addLocal(ctx, entry.folder, a.file, a.tag, a.kind, a.name, pass, card)
+                            }
                             VoiceRecorder.wipe(a.file)
                             busy = false
-                            status = if (r.isSuccess) "Saved ${a.name}" else (r.exceptionOrNull()?.message ?: "Could not save it")
+                            status = if (r.isSuccess) {
+                                if (a.kind == Vault.KIND_VIDEO) (r.getOrNull() ?: "Saved ${a.name}") else "Saved ${a.name}"
+                            } else {
+                                r.exceptionOrNull()?.message ?: "Could not save it"
+                            }
+                            if (r.isSuccess) { tick++; onChanged() }
+                        }
+                        is AttachAction.Reprocess -> {
+                            val r = Attachments.reprocess(ctx, entry.folder, a.item, a.bg, pass, card) { msg -> status = msg }
+                            busy = false
+                            status = if (r.isSuccess) (r.getOrNull() ?: "Saved") else (r.exceptionOrNull()?.message ?: "Could not replace the background")
                             if (r.isSuccess) { tick++; onChanged() }
                         }
                     }

@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
@@ -95,7 +96,7 @@ private fun hasPerms(ctx: Context, kind: CaptureKind): Boolean {
 }
 
 /** Copies a chosen picture into the app's private folder, shrunk to at most 1280 pixels, to use as a video background. */
-private fun importBackground(ctx: Context, uri: Uri): String {
+internal fun importBackground(ctx: Context, uri: Uri): String {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     var sample = 1
@@ -159,6 +160,10 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
     var maskBmp by remember { mutableStateOf<ImageBitmap?>(null) }
     var blurBmp by remember { mutableStateOf<ImageBitmap?>(null) }
     var imgAspect by remember { mutableFloatStateOf(0.75f) }
+    val track = remember { MaskTrack() }
+    var recStartNs by remember { mutableStateOf(0L) }
+    var lastMaskNs by remember { mutableStateOf(-1L) }
+    var recBg by remember { mutableStateOf<BgSpec?>(null) }
     var pickColor by remember { mutableStateOf(false) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val segmenter = remember(kind) {
@@ -227,11 +232,23 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                                         val buf = mask.buffer
                                         buf.rewind()
                                         val px = IntArray(w * h)
+                                        val sm = ByteArray(w * h)
                                         for (i in px.indices) {
                                             val back = 1f - buf.float
                                             val t = ((back - 0.2f) / 0.6f).coerceIn(0f, 1f)
                                             val smooth = t * t * (3f - 2f * t)
-                                            px[i] = ((smooth * 255f).toInt() shl 24) or 0x00FFFFFF
+                                            val a255 = (smooth * 255f).toInt()
+                                            sm[i] = a255.toByte()
+                                            px[i] = (a255 shl 24) or 0x00FFFFFF
+                                        }
+                                        if (recStartNs != 0L) {
+                                            val now = SystemClock.elapsedRealtimeNanos() - recStartNs
+                                            if (now - lastMaskNs >= 60_000_000L) {
+                                                lastMaskNs = now
+                                                val side = MaskTrack.SIDE
+                                                val small = ByteArray(side * side) { k -> sm[((k / side) * h / side) * w + ((k % side) * w / side)] }
+                                                synchronized(track) { track.frames.add(MaskFrame(now, small)) }
+                                            }
                                         }
                                         val mb = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
                                         var bb: Bitmap? = null
@@ -310,6 +327,10 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
         val f = File(ctx.cacheDir, "memo_vid_" + System.nanoTime() + ".mp4")
         val opts = FileOutputOptions.Builder(f).setDurationLimitMillis(MAX_VIDEO_MS).build()
         seconds = 0
+        synchronized(track) { track.frames.clear() }
+        lastMaskNs = -1L
+        recBg = if (Settings.bgType != 0) BgSpec(Settings.bgType, Settings.bgColor, Settings.bgPicture) else null
+        recStartNs = SystemClock.elapsedRealtimeNanos()
         recording = vc.output.prepareRecording(ctx, opts).withAudioEnabled().start(executor) { ev ->
             if (ev is VideoRecordEvent.Finalize) {
                 recording = null
@@ -319,6 +340,13 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                     if (!cancelled) msg = "The recording failed (error ${ev.error})."
                     onDone(null)
                 } else {
+                    recStartNs = 0L
+                    val spec = recBg
+                    if (spec != null) {
+                        val copy = MaskTrack()
+                        synchronized(track) { copy.frames.addAll(track.frames) }
+                        MaskStore.put(f.absolutePath, spec, if (copy.frames.size >= 10) copy else null)
+                    }
                     onDone(f)
                 }
             }
@@ -435,7 +463,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                         TextButton(onClick = { picturePicker.launch(arrayOf("image/*")) }) { Text("Choose another picture") }
                     }
                     if (bgType != 0) {
-                        Text("Preview only: it shows how the background will look. The video is saved as recorded.", color = Color.White)
+                        Text("Preview of the background. It is applied to the video when you save the entry.", color = Color.White)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

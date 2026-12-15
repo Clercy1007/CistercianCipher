@@ -27,9 +27,16 @@ object Settings {
     var bgPicture by mutableStateOf("")
         private set
 
+    /** Keep the unedited video log next to the background-replaced one. Off means only the replaced version is saved. */
+    var keepOriginal by mutableStateOf(true)
+        private set
+
+    fun setKeepOriginal(ctx: Context, v: Boolean) { keepOriginal = v; p(ctx).edit().putBoolean("keep_original", v).apply() }
+
     fun initTheme(ctx: Context) {
         val q = p(ctx)
         themeMode = q.getInt("theme", 0)
+        keepOriginal = q.getBoolean("keep_original", true)
         mainColor = q.getInt("main_color", 0)
         accentColor = q.getInt("accent_color", 0)
         bgType = q.getInt("bg_type", 0)

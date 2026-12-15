@@ -187,7 +187,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
-    val tabs = listOf("General", "Passphrases", "Key Card", "Titles", "Advanced")
+    val tabs = listOf("General", "Passphrases", "Key Card", "Titles", "Video", "Advanced")
     var tab by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -289,6 +289,23 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                         if (cardStatus.isNotEmpty()) Text(cardStatus)
                     }
                     3 -> LabelsTab()
+                    4 -> {
+                        Text("Video Logs", fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = Settings.keepOriginal, onCheckedChange = { Settings.setKeepOriginal(ctx, it) })
+                            Text("Keep the original recording too", Modifier.weight(1f))
+                        }
+                        Text(
+                            "When you record with a background chosen, the video is saved with the new background. With this on, the " +
+                                "unedited recording is also saved (encrypted), so you can try other backgrounds later. Turn it off for the " +
+                                "most private option: only the version with the replaced background is kept, and the original is wiped " +
+                                "once the replacement has succeeded. If a replacement fails, the original is kept so nothing is lost."
+                        )
+                        Text(
+                            "Replacing the background re-processes every frame after you save, so it takes time: much longer for long videos, " +
+                                "and slower on older phones. Keep the app open and unlocked while it works."
+                        )
+                    }
                     else -> {
                         Text("Advanced Options", fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {

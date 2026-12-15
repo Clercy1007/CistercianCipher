@@ -13,5 +13,6 @@ object Session {
         labelKey?.fill(0)
         labelKey = null
         Labels.dropCache()
+        MaskStore.clear()
     }
 }

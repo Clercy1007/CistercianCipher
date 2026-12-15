@@ -104,7 +104,7 @@ fun NewEntryPanel(
     DisposableEffect(Unit) {
         onDispose {
             voices.forEach { VoiceRecorder.wipe(it) }
-            files.forEach { f -> f.temp?.let { VoiceRecorder.wipe(it) } }
+            files.forEach { f -> f.temp?.let { VoiceRecorder.wipe(it); MaskStore.drop(it.absolutePath) } }
         }
     }
 
@@ -179,7 +179,7 @@ fun NewEntryPanel(
         for (f in files.toList()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(f.name + (if (f.size >= 0) " (" + maxOf(1L, f.size / 1024) + " KB)" else ""), Modifier.weight(1f))
-                TextButton(enabled = !busy && !finished, onClick = { files.remove(f); f.temp?.let { VoiceRecorder.wipe(it) } }) { Text("Remove") }
+                TextButton(enabled = !busy && !finished, onClick = { files.remove(f); f.temp?.let { VoiceRecorder.wipe(it); MaskStore.drop(it.absolutePath) } }) { Text("Remove") }
             }
         }
         for ((i, v) in voices.toList().withIndex()) {
@@ -258,13 +258,16 @@ fun NewEntryPanel(
                         n++
                         status = "Encrypting attachment $n of $total..."
                         val tmp = f.temp
-                        val ar = if (tmp != null) {
-                            Attachments.addLocal(ctx, dir, tmp, if (f.kind == Vault.KIND_VIDEO) "video" else "file", f.kind, f.name, pass, card)
+                        val ar = if (tmp != null && f.kind == Vault.KIND_VIDEO) {
+                            Attachments.addVideo(ctx, dir, tmp, f.name, pass, card, Settings.keepOriginal) { msg -> status = msg }
+                        } else if (tmp != null) {
+                            Attachments.addLocal(ctx, dir, tmp, "file", f.kind, f.name, pass, card)
                         } else {
                             Attachments.addFromUri(ctx, dir, f.uri, pass, card)
                         }
                         if (tmp != null) VoiceRecorder.wipe(tmp)
                         if (ar.isFailure) problems += f.name + ": " + (ar.exceptionOrNull()?.message ?: "failed") + "\n"
+                        else if (f.kind == Vault.KIND_VIDEO && ar.getOrNull()?.startsWith("The background could not") == true) problems += ar.getOrNull() + "\n"
                     }
                     for (v in voices.toList()) {
                         n++

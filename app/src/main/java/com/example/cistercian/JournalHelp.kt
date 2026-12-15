@@ -101,7 +101,10 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "Nothing is kept in your gallery: the camera writes to the app's private cache, the file is encrypted, and the plain " +
         "copy is wiped. View shows an attached picture and Play plays a video log, both decrypted in memory only. " +
         "Before and during a video log, the buttons above the Start recording button pick a live background preview: None, " +
-        "a color, a blurred copy of the room, or a picture. The preview is a guide only for now; the video is saved as recorded. " +
+        "a color, a blurred copy of the room, or a picture. The preview is a guide. When you save, the app replaces the background " +
+        "in the recorded video, frame by frame, with a progress message, and saves the new version encrypted. Tools, then Video, " +
+        "chooses whether the original recording is kept too. On a saved video log, the Background button makes a new copy " +
+        "with a different background. Replacing the background can take several minutes, so keep the app open and unlocked. " +
         "The camera and microphone permissions are asked the first time. On the Import Cipher Images panel, " +
         "Take a photo of a cipher chunk captures a printed page directly.",
 

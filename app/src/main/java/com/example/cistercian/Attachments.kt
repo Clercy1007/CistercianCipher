@@ -11,7 +11,7 @@ import java.io.FileInputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-class AttachInfo(val file: DocumentFile, val kind: Int, val number: Int, val size: Long)
+class AttachInfo(val file: DocumentFile, val kind: Int, val number: Int, val size: Long, val bg: Boolean = false)
 
 /** Encrypted files and voice memos stored beside an entry's chunk images, named after the entry. */
 object Attachments {
@@ -41,7 +41,7 @@ object Attachments {
                 else -> continue
             }
             val num = Regex("(\\d+)\\.enc$").find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            out.add(AttachInfo(f, kind, num, f.length()))
+            out.add(AttachInfo(f, kind, num, f.length(), n.contains("_videobg")))
         }
         return out
     }
@@ -103,6 +103,67 @@ object Attachments {
         }
     }
 
+    /**
+     * Saves a fresh video log. If a background was chosen when it was recorded, the background is replaced first
+     * (slow, with progress) and the result is saved as a second attachment. The original is kept only if [keepOriginal]
+     * is on, or if the replacement failed.
+     */
+    suspend fun addVideo(
+        ctx: Context, dir: DocumentFile, file: File, name: String, pass: String, card: ByteArray?,
+        keepOriginal: Boolean, onProgress: (String) -> Unit
+    ): Result<String> = withContext(Dispatchers.Default) {
+        runCatching {
+            val cap = MaskStore.take(file.absolutePath)
+            if (cap == null) {
+                FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                return@runCatching "Saved $name"
+            }
+            val out = File(ctx.cacheDir, "memo_bg_" + System.nanoTime() + ".mp4")
+            var failure: String? = null
+            try {
+                onProgress("Replacing the background: 0%")
+                VideoBackground.process(ctx, file, out, cap.bg, cap.track) { pct -> onProgress("Replacing the background: $pct%") }
+            } catch (e: Exception) {
+                failure = e.message ?: "unknown problem"
+            }
+            if (failure == null) {
+                onProgress("Encrypting...")
+                val bgName = name.removeSuffix(".mp4") + " (background).mp4"
+                FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
+                VoiceRecorder.wipe(out)
+                if (keepOriginal) FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                if (keepOriginal) "Saved the video log with the new background, and the original" else "Saved the video log with the new background only"
+            } else {
+                VoiceRecorder.wipe(out)
+                FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                "The background could not be replaced ($failure), so the original video log was saved instead"
+            }
+        }
+    }
+
+    /** Decrypts a saved video log, replaces its background, and saves the result as a new attachment. The original stays. */
+    suspend fun reprocess(
+        ctx: Context, dir: DocumentFile, item: AttachInfo, bg: BgSpec, pass: String, card: ByteArray?, onProgress: (String) -> Unit
+    ): Result<String> = withContext(Dispatchers.Default) {
+        runCatching {
+            val plain = File(ctx.cacheDir, "memo_re_" + System.nanoTime() + ".mp4")
+            val out = File(ctx.cacheDir, "memo_bg_" + System.nanoTime() + ".mp4")
+            try {
+                val o = Vault.open(ctx.contentResolver.openInputStream(item.file.uri)!!, pass, card)
+                plain.outputStream().use { w -> o.stream.use { it.copyTo(w) } }
+                onProgress("Replacing the background: 0%")
+                VideoBackground.process(ctx, plain, out, bg, null) { pct -> onProgress("Replacing the background: $pct%") }
+                onProgress("Encrypting...")
+                val bgName = o.name.removeSuffix(".mp4").removeSuffix(" (background)") + " (background).mp4"
+                FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
+                "Saved $bgName"
+            } finally {
+                VoiceRecorder.wipe(plain)
+                VoiceRecorder.wipe(out)
+            }
+        }
+    }
+
     suspend fun addVoice(ctx: Context, dir: DocumentFile, file: File, pass: String, card: ByteArray?): Result<String> =
         addLocal(ctx, dir, file, "voice", Vault.KIND_VOICE, stamped("Voice memo", "m4a"), pass, card)
 
@@ -114,9 +175,10 @@ object Attachments {
             runCatching {
                 val newName = toDir.name ?: error("Cannot read the new entry folder")
                 for (a in list(from)) {
-                    val tag = when (a.kind) {
-                        Vault.KIND_VOICE -> "voice"
-                        Vault.KIND_VIDEO -> "video"
+                    val tag = when {
+                        a.bg -> "videobg"
+                        a.kind == Vault.KIND_VOICE -> "voice"
+                        a.kind == Vault.KIND_VIDEO -> "video"
                         else -> "file"
                     }
                     val f = toDir.createFile("application/octet-stream", nextName(toDir, newName, tag))
