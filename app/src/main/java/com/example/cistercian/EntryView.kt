@@ -98,6 +98,8 @@ fun EntryViewer(
     var busy by remember(entry) { mutableStateOf(false) }
     var ask by remember(entry) { mutableStateOf(false) }
     var confirmDelete by remember(entry) { mutableStateOf(false) }
+    var label by remember(entry) { mutableStateOf(Labels.get(entry.key)) }
+    var editLabel by remember(entry) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -122,6 +124,12 @@ fun EntryViewer(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val lb = label
+                    if (lb != null && (lb.title.isNotBlank() || lb.note.isNotBlank())) {
+                        if (lb.title.isNotBlank()) Text(lb.title, fontWeight = FontWeight.Bold)
+                        if (lb.note.isNotBlank()) Text(lb.note)
+                    }
+                    TextButton(onClick = { editLabel = true }) { Text(if (lb == null) "Add title and note" else "Edit title and note") }
                     val d = decoded
                     if (d == null) {
                         Text("This entry is encrypted. Decode it to read it.")
@@ -159,6 +167,18 @@ fun EntryViewer(
         }
     }
 
+    if (editLabel) {
+        LabelDialog(
+            initialTitle = label?.title ?: "",
+            initialNote = label?.note ?: "",
+            onSave = { t, n ->
+                editLabel = false
+                runCatching { Labels.set(ctx, entry.key, t, n) }
+                label = Labels.get(entry.key)
+            },
+            onCancel = { editLabel = false }
+        )
+    }
     if (ask) {
         PassphraseDialog(
             title = "Passphrase",
@@ -189,7 +209,7 @@ fun EntryViewer(
                     confirmDelete = false
                     scope.launch {
                         val ok = EntryOps.delete(entry)
-                        if (ok) onDeleted() else status = "Could not delete the entry folder"
+                        if (ok) { runCatching { Labels.remove(ctx, entry.key) }; onDeleted() } else status = "Could not delete the entry folder"
                     }
                 }) { Text("Delete") }
             },

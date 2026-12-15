@@ -74,7 +74,11 @@ private fun ChangeAppPassDialog(onClose: (String?) -> Unit) {
                         busy = true
                         error = ""
                         scope.launch {
-                            val ok = withContext(Dispatchers.Default) { AppLock.change(ctx, old, new1) }
+                            val ok = withContext(Dispatchers.Default) {
+                                val changed = AppLock.change(ctx, old, new1)
+                                if (changed) Labels.rekey(ctx, old, new1)
+                                changed
+                            }
                             busy = false
                             if (ok) onClose("App passphrase changed.") else error = "The current passphrase is wrong"
                         }
@@ -178,7 +182,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
-    val tabs = listOf("Folder", "Passphrases", "Key Card", "Advanced")
+    val tabs = listOf("Folder", "Passphrases", "Key Card", "Titles", "Advanced")
     var tab by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -252,6 +256,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                         }
                         if (cardStatus.isNotEmpty()) Text(cardStatus)
                     }
+                    3 -> LabelsTab()
                     else -> {
                         Text("Advanced Options", fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {

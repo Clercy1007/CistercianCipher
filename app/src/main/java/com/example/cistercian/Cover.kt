@@ -163,12 +163,14 @@ fun CoverPage(onUnlocked: () -> Unit) {
                             error = ""
                             scope.launch {
                                 val ok = withContext(Dispatchers.Default) {
-                                    if (needSetup) {
+                                    val good = if (needSetup) {
                                         AppLock.set(ctx, pass)
                                         true
                                     } else {
                                         AppLock.verify(ctx, pass)
                                     }
+                                    if (good) Labels.unlock(ctx, pass)
+                                    good
                                 }
                                 if (ok) {
                                     needSetup = false

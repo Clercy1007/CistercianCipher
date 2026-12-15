@@ -4,10 +4,14 @@ package com.example.cistercian
 object Session {
     @Volatile var card: ByteArray? = null
     @Volatile var remembered: String? = null
+    @Volatile var labelKey: ByteArray? = null
 
     fun clear() {
         card?.fill(0)
         card = null
         remembered = null
+        labelKey?.fill(0)
+        labelKey = null
+        Labels.dropCache()
     }
 }
