@@ -4,13 +4,18 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.media.MediaPlayer
+import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -24,6 +29,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +38,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -43,18 +50,39 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
 
 enum class CaptureKind { PHOTO, VIDEO }
 
@@ -66,15 +94,33 @@ private fun hasPerms(ctx: Context, kind: CaptureKind): Boolean {
     return cam && (kind == CaptureKind.PHOTO || mic)
 }
 
+/** Copies a chosen picture into the app's private folder, shrunk to at most 1280 pixels, to use as a video background. */
+private fun importBackground(ctx: Context, uri: Uri): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+    val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: error("Cannot read that picture")
+    val f = File(ctx.filesDir, "bg_picture.jpg")
+    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    bmp.recycle()
+    return f.absolutePath
+}
+
 /**
  * Full-screen camera. PHOTO takes one picture (back camera, with a flip button). VIDEO records a video log with the
- * front camera, standard definition, up to 3 minutes. The result is a temporary file in the app's private cache:
- * encrypt it and wipe it straight away. Returns null if cancelled.
+ * front camera, standard definition, up to 3 minutes; before and during recording it can show a live preview of a
+ * replacement background (none, a color, a blurred copy of the room, or a picture). The preview is only a display
+ * layer: the recording itself is plain video. The result is a temporary file in the app's private cache: encrypt it
+ * and wipe it straight away. Returns null if cancelled.
  */
 @Composable
 fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
     val ctx = LocalContext.current
     val activity = ctx as ComponentActivity
+    val scope = rememberCoroutineScope()
     var granted by remember { mutableStateOf(hasPerms(ctx, kind)) }
     var denied by remember { mutableStateOf(false) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -90,7 +136,12 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
         }
     }
     var front by remember { mutableStateOf(kind == CaptureKind.VIDEO) }
-    val previewView = remember { PreviewView(ctx).also { it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
+    val previewView = remember {
+        PreviewView(ctx).also {
+            it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            it.scaleType = PreviewView.ScaleType.FIT_CENTER
+        }
+    }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
@@ -99,6 +150,43 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
     var msg by remember { mutableStateOf("") }
     var cancelled by remember { mutableStateOf(false) }
     val executor = remember { ContextCompat.getMainExecutor(ctx) }
+
+    // background preview state
+    val bgType = Settings.bgType
+    val bgColor = Settings.bgColor
+    val bgPath = Settings.bgPicture
+    val bgTypeNow = rememberUpdatedState(bgType)
+    var maskBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    var blurBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    var imgAspect by remember { mutableFloatStateOf(0.75f) }
+    var pickColor by remember { mutableStateOf(false) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val segmenter = remember(kind) {
+        if (kind == CaptureKind.VIDEO) {
+            Segmentation.getClient(
+                SelfieSegmenterOptions.Builder()
+                    .setDetectorMode(SelfieSegmenterOptions.STREAM_MODE)
+                    .enableRawSizeMask()
+                    .build()
+            )
+        } else {
+            null
+        }
+    }
+    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { runCatching { importBackground(ctx, u) } }
+                val path = r.getOrNull()
+                if (path != null) {
+                    Settings.setBgPicture(ctx, path + "?" + System.nanoTime())
+                    Settings.setBgType(ctx, 3)
+                } else {
+                    msg = r.exceptionOrNull()?.message ?: "Could not use that picture"
+                }
+            }
+        }
+    }
 
     LaunchedEffect(granted, front) {
         if (!granted) return@LaunchedEffect
@@ -120,7 +208,61 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                         .build()
                     val vc = VideoCapture.withOutput(rec)
                     videoCapture = vc
-                    p.bindToLifecycle(activity, selector, preview, vc)
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                    analysis.setAnalyzer(analysisExecutor) { proxy ->
+                        val media = proxy.image
+                        val seg = segmenter
+                        if (media == null || seg == null || bgTypeNow.value == 0) {
+                            proxy.close()
+                        } else {
+                            val rot = proxy.imageInfo.rotationDegrees
+                            val input = InputImage.fromMediaImage(media, rot)
+                            seg.process(input)
+                                .addOnSuccessListener(analysisExecutor) { mask ->
+                                    try {
+                                        val w = mask.width
+                                        val h = mask.height
+                                        val buf = mask.buffer
+                                        buf.rewind()
+                                        val px = IntArray(w * h)
+                                        for (i in px.indices) {
+                                            val back = 1f - buf.float
+                                            val t = ((back - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                                            val smooth = t * t * (3f - 2f * t)
+                                            px[i] = ((smooth * 255f).toInt() shl 24) or 0x00FFFFFF
+                                        }
+                                        val mb = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+                                        var bb: Bitmap? = null
+                                        if (bgTypeNow.value == 2) {
+                                            val raw = proxy.toBitmap()
+                                            val m = Matrix().apply {
+                                                postRotate(rot.toFloat())
+                                                postScale(0.05f, 0.05f)
+                                            }
+                                            bb = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                                            raw.recycle()
+                                        }
+                                        val upW = if (rot % 180 == 0) proxy.width else proxy.height
+                                        val upH = if (rot % 180 == 0) proxy.height else proxy.width
+                                        imgAspect = upW.toFloat() / upH
+                                        maskBmp = mb.asImageBitmap()
+                                        blurBmp = bb?.asImageBitmap()
+                                    } catch (e: Exception) {
+                                        // skip this frame
+                                    }
+                                }
+                                .addOnCompleteListener(analysisExecutor) { proxy.close() }
+                        }
+                    }
+                    try {
+                        p.bindToLifecycle(activity, selector, preview, vc, analysis)
+                    } catch (e: IllegalArgumentException) {
+                        p.unbindAll()
+                        p.bindToLifecycle(activity, selector, preview, vc)
+                        msg = "This phone cannot show the live background preview."
+                    }
                 }
             } catch (e: Exception) {
                 msg = "Could not open the camera: ${e.message}"
@@ -132,6 +274,8 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
             cancelled = true
             recording?.stop()
             provider?.unbindAll()
+            segmenter?.close()
+            analysisExecutor.shutdown()
         }
     }
     LaunchedEffect(recording) {
@@ -195,8 +339,72 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
             if (granted) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
             }
+            if (kind == CaptureKind.VIDEO && granted && bgType != 0) {
+                val pic = remember(bgPath) {
+                    val p = bgPath.substringBefore('?')
+                    if (p.isNotEmpty()) BitmapFactory.decodeFile(p)?.asImageBitmap() else null
+                }
+                Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+                    val m = maskBmp ?: return@Canvas
+                    val ar = imgAspect
+                    val cw = size.width
+                    val ch = size.height
+                    val dw: Float
+                    val dh: Float
+                    if (cw / ch > ar) {
+                        dh = ch
+                        dw = ch * ar
+                    } else {
+                        dw = cw
+                        dh = cw / ar
+                    }
+                    val ox = (cw - dw) / 2f
+                    val oy = (ch - dh) / 2f
+                    val dOff = IntOffset(ox.toInt(), oy.toInt())
+                    val dSize = IntSize(dw.toInt(), dh.toInt())
+                    val pivot = Offset(ox + dw / 2f, oy + dh / 2f)
+                    when (bgType) {
+                        1 -> drawRect(Color(bgColor), Offset(ox, oy), Size(dw, dh))
+                        2 -> {
+                            val b = blurBmp
+                            if (b != null) {
+                                withTransform({ if (front) scale(-1f, 1f, pivot) }) {
+                                    drawImage(b, dstOffset = dOff, dstSize = dSize, filterQuality = FilterQuality.Low)
+                                }
+                            }
+                        }
+                        3 -> if (pic != null) {
+                            val target = dw / dh
+                            val pa = pic.width.toFloat() / pic.height
+                            val sw: Int
+                            val sh: Int
+                            if (pa > target) {
+                                sh = pic.height
+                                sw = (pic.height * target).toInt()
+                            } else {
+                                sw = pic.width
+                                sh = (pic.width / target).toInt()
+                            }
+                            drawImage(
+                                pic,
+                                srcOffset = IntOffset((pic.width - sw) / 2, (pic.height - sh) / 2),
+                                srcSize = IntSize(sw, sh),
+                                dstOffset = dOff,
+                                dstSize = dSize
+                            )
+                        }
+                    }
+                    withTransform({ if (front) scale(-1f, 1f, pivot) }) {
+                        drawImage(m, dstOffset = dOff, dstSize = dSize, blendMode = BlendMode.DstIn, filterQuality = FilterQuality.Low)
+                    }
+                }
+            }
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -205,19 +413,52 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                 if (kind == CaptureKind.VIDEO && recording != null) {
                     Text("Recording %d:%02d (3:00 maximum)".format(seconds / 60, seconds % 60), color = Color.White)
                 }
+                if (kind == CaptureKind.VIDEO) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for ((t, label) in listOf(0 to "None", 1 to "Color", 2 to "Blur", 3 to "Picture")) {
+                            val chosen = bgType == t
+                            val onPress: () -> Unit = {
+                                when (t) {
+                                    1 -> { Settings.setBgType(ctx, 1); pickColor = true }
+                                    3 -> if (Settings.bgPicture.isEmpty()) picturePicker.launch(arrayOf("image/*")) else Settings.setBgType(ctx, 3)
+                                    else -> Settings.setBgType(ctx, t)
+                                }
+                            }
+                            if (chosen) {
+                                Button(onClick = onPress, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(label) }
+                            } else {
+                                OutlinedButton(onClick = onPress, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(label) }
+                            }
+                        }
+                    }
+                    if (bgType == 3) {
+                        TextButton(onClick = { picturePicker.launch(arrayOf("image/*")) }) { Text("Choose another picture") }
+                    }
+                    if (bgType != 0) {
+                        Text("Preview only: it shows how the background will look. The video is saved as recorded.", color = Color.White)
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (kind == CaptureKind.PHOTO) {
                         Button(enabled = granted && imageCapture != null, onClick = { takePhoto() }) { Text("Take photo") }
-                        TextButton(onClick = { front = !front }) { Text("Flip camera", color = Color.White) }
+                        TextButton(onClick = { front = !front }) { Text("Flip camera") }
                     } else if (recording == null) {
                         Button(enabled = granted && videoCapture != null, onClick = { startVideo() }) { Text("Start recording") }
                     } else {
                         Button(onClick = { recording?.stop() }) { Text("Stop and keep") }
                     }
-                    TextButton(onClick = { cancel() }) { Text(if (recording != null) "Discard" else "Cancel", color = Color.White) }
+                    TextButton(onClick = { cancel() }) { Text(if (recording != null) "Discard" else "Cancel") }
                 }
             }
         }
+    }
+    if (pickColor) {
+        ColorPickerDialog(
+            title = "Background color",
+            initial = Color(bgColor),
+            onPick = { c -> Settings.setBgColor(ctx, c.toArgb()); pickColor = false },
+            onCancel = { pickColor = false }
+        )
     }
 }
 

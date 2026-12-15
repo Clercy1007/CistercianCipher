@@ -3,6 +3,7 @@ package com.example.cistercian
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** Journal options that can be switched on in Tools, under Advanced Options. */
@@ -12,7 +13,40 @@ object Settings {
     var themeMode by mutableIntStateOf(0)
         private set
 
-    fun initTheme(ctx: Context) { themeMode = p(ctx).getInt("theme", 0) }
+    /** Custom colors as ARGB ints; 0 means the built-in color. */
+    var mainColor by mutableIntStateOf(0)
+        private set
+    var accentColor by mutableIntStateOf(0)
+        private set
+
+    /** Video log background: 0 none, 1 color, 2 blur, 3 picture. */
+    var bgType by mutableIntStateOf(0)
+        private set
+    var bgColor by mutableIntStateOf(0xFF3E6B9E.toInt())
+        private set
+    var bgPicture by mutableStateOf("")
+        private set
+
+    fun initTheme(ctx: Context) {
+        val q = p(ctx)
+        themeMode = q.getInt("theme", 0)
+        mainColor = q.getInt("main_color", 0)
+        accentColor = q.getInt("accent_color", 0)
+        bgType = q.getInt("bg_type", 0)
+        bgColor = q.getInt("bg_color", 0xFF3E6B9E.toInt())
+        bgPicture = q.getString("bg_picture", "") ?: ""
+    }
+
+    fun setMainColor(ctx: Context, v: Int) { mainColor = v; p(ctx).edit().putInt("main_color", v).apply() }
+    fun setAccentColor(ctx: Context, v: Int) { accentColor = v; p(ctx).edit().putInt("accent_color", v).apply() }
+    fun resetColors(ctx: Context) {
+        mainColor = 0
+        accentColor = 0
+        p(ctx).edit().remove("main_color").remove("accent_color").apply()
+    }
+    fun setBgType(ctx: Context, v: Int) { bgType = v; p(ctx).edit().putInt("bg_type", v).apply() }
+    fun setBgColor(ctx: Context, v: Int) { bgColor = v; p(ctx).edit().putInt("bg_color", v).apply() }
+    fun setBgPicture(ctx: Context, path: String) { bgPicture = path; p(ctx).edit().putString("bg_picture", path).apply() }
     fun setTheme(ctx: Context, v: Int) {
         themeMode = v
         p(ctx).edit().putInt("theme", v).apply()

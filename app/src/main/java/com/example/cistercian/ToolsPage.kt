@@ -4,6 +4,12 @@ import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -145,6 +151,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
     val ok = remember(folderTick) { JournalStore.folderOk(ctx) }
 
     var changeDialog by remember { mutableStateOf(false) }
+    var pickFor by remember { mutableIntStateOf(-1) }
     var appPassStatus by remember { mutableStateOf("") }
     var favTick by remember { mutableIntStateOf(0) }
     var favEdit by remember { mutableStateOf(-1) }
@@ -211,6 +218,23 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                             "Entries are saved inside a ${JournalStore.ROOT} folder here, in year, month and day folders. " +
                                 "Changing the folder does not move entries already saved."
                         )
+                        SectionTitle("Colors")
+                        for ((idx, name) in listOf(0 to "Main color", 1 to "Secondary color")) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(name, Modifier.weight(1f))
+                                androidx.compose.foundation.layout.Box(
+                                    Modifier
+                                        .padding(end = 8.dp)
+                                        .size(28.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+                                        .border(1.dp, androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), androidx.compose.foundation.shape.CircleShape)
+                                )
+                                TextButton(onClick = { pickFor = idx }) { Text("Change") }
+                            }
+                        }
+                        Text("The secondary color tints the frames and the lighter buttons. Text colors adjust to stay readable.")
+                        TextButton(onClick = { Settings.resetColors(ctx) }) { Text("Reset colors") }
                         SectionTitle("Appearance")
                         for ((v, name) in listOf(0 to "Follow the system", 1 to "Light", 2 to "Dark")) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,6 +310,17 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
+    if (pickFor >= 0) {
+        ColorPickerDialog(
+            title = if (pickFor == 0) "Main color" else "Secondary color",
+            initial = if (pickFor == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+            onPick = { c ->
+                if (pickFor == 0) Settings.setMainColor(ctx, c.toArgb()) else Settings.setAccentColor(ctx, c.toArgb())
+                pickFor = -1
+            },
+            onCancel = { pickFor = -1 }
+        )
+    }
     if (changeDialog) {
         ChangeAppPassDialog { msg ->
             changeDialog = false

@@ -9,6 +9,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF7A4A24),
@@ -50,7 +52,28 @@ fun JournalTheme(content: @Composable () -> Unit) {
         2 -> true
         else -> isSystemInDarkTheme()
     }
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
+    var scheme = if (dark) DarkColors else LightColors
+    val main = Settings.mainColor
+    val accent = Settings.accentColor
+    if (main != 0) {
+        val c = Color(main)
+        val container = lerp(c, scheme.surface, if (dark) 0.6f else 0.7f)
+        scheme = scheme.copy(
+            primary = c, onPrimary = onColorFor(c),
+            primaryContainer = container, onPrimaryContainer = onColorFor(container)
+        )
+    }
+    if (accent != 0) {
+        val c = Color(accent)
+        val plate = lerp(c, scheme.surface, if (dark) 0.78f else 0.68f)
+        scheme = scheme.copy(
+            secondary = c, onSecondary = onColorFor(c),
+            surfaceVariant = plate, onSurfaceVariant = onColorFor(plate)
+        )
+    }
+    MaterialTheme(colorScheme = scheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }
+
+private fun onColorFor(c: Color): Color = if (c.luminance() > 0.5f) Color(0xFF1E140A) else Color.White

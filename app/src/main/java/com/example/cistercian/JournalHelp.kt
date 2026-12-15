@@ -37,7 +37,10 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
 
     "Appearance" to
         "Tools, then General, lets you choose Light, Dark or Follow the system. The change applies at once. Buttons are " +
-        "raised and sink when pressed, and the frames are embossed, so you can tell at a glance what can be pressed.",
+        "raised and sink when pressed, and the frames are embossed, so you can tell at a glance what can be pressed.\n\n" +
+        "Under Colors you can pick your own Main color and Secondary color with sliders, a hex code or the preset swatches. " +
+        "The main color is used for the main buttons and highlights; the secondary color tints the frames and the lighter " +
+        "buttons. Reset colors returns to the leather and gold defaults.",
 
     "Writing an Entry" to
         "1. Select a day and tap Add entry.\n" +
@@ -97,6 +100,8 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "Record video log uses the front camera, in standard definition for up to 3 minutes, and saves it encrypted too. " +
         "Nothing is kept in your gallery: the camera writes to the app's private cache, the file is encrypted, and the plain " +
         "copy is wiped. View shows an attached picture and Play plays a video log, both decrypted in memory only. " +
+        "Before and during a video log, the buttons above the Start recording button pick a live background preview: None, " +
+        "a color, a blurred copy of the room, or a picture. The preview is a guide only for now; the video is saved as recorded. " +
         "The camera and microphone permissions are asked the first time. On the Import Cipher Images panel, " +
         "Take a photo of a cipher chunk captures a printed page directly.",
 
