@@ -42,12 +42,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
-private fun modeLabel(m: Mode) = when (m) {
-    Mode.SECURE -> "Secure"
-    Mode.ULTIMATE -> "Ultimate"
-    Mode.VISIBLE -> "Visible words"
-    Mode.PUZZLE -> "Puzzle"
-}
+private fun modeLabel(m: Mode) = m.label()
 
 private fun summary(e: EntryInfo): String {
     val sb = StringBuilder("${e.time}  |  ${modeLabel(e.mode)}  |  ${e.chunks} cipher chunk(s)")
@@ -70,7 +65,7 @@ fun JournalMain(onLock: () -> Unit) {
     var panel by remember { mutableStateOf("list") }
     var openEntry by remember { mutableStateOf<EntryInfo?>(null) }
     var editText by remember { mutableStateOf("") }
-    var editMode by remember { mutableStateOf(Mode.SECURE) }
+    var editMode by remember { mutableStateOf(Settings.defaultMode) }
     var editReplace by remember { mutableStateOf<EntryInfo?>(null) }
     var folderTick by remember { mutableIntStateOf(0) }
     var counts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
@@ -209,7 +204,7 @@ fun JournalMain(onLock: () -> Unit) {
                                 }
                             }
                         }
-                        Button(onClick = { editText = ""; editMode = Mode.SECURE; editReplace = null; panel = "new"; expanded = false }) {
+                        Button(onClick = { editText = ""; editMode = Settings.defaultMode; editReplace = null; panel = "new"; expanded = false }) {
                             Text("Add entry")
                         }
                         Button(onClick = { panel = "import"; expanded = false }) { Text("Import Cipher Images") }

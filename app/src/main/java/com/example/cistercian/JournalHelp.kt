@@ -48,10 +48,24 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "stored copies are erased if fingerprints or faces are added or removed, or the phone is reset: keep the saved key card " +
         "image as your backup and the passphrase in mind.",
 
+    "Sharing a Cipher Image" to
+        "When you look at an entry's cipher images, press and hold an image. A box asks whether to share it; choose Share " +
+        "and Android's share menu opens so you can pick how to send it. Sharing the image does not share the passphrase.",
+
+    "Settings Backup" to
+        "Tools, then Advanced, can export every option to a settings file and import it again, on this or another phone. The " +
+        "file is encrypted with your key card, so the card must be loaded to export or import. Passphrases, favorites, titles, " +
+        "entries, the key card and fingerprint keys are never in it.",
+
+    "Debug Mode" to
+        "Tools, then Advanced, has a Debug mode switch. Turning it on asks for the app passphrase or a fingerprint or face " +
+        "scan, then allows screenshots and screen recording and stops the journal from locking when you leave the app. It switches " +
+        "itself off whenever the app restarts, and a red DEBUG MODE label shows while it is on.",
+
     "Appearance" to
-        "Tools, then General, lets you choose Light, Dark or Follow the system. The change applies at once. Buttons are " +
+        "Tools, then General, lets you choose a theme: Follow the system, Light, Dark, White, Black, OLED black, Midnight or Sage. The change applies at once. Buttons are " +
         "raised and sink when pressed, and the frames are embossed, so you can tell at a glance what can be pressed.\n\n" +
-        "Under Colors you can pick your own Main color and Secondary color with sliders, a hex code or the preset swatches. " +
+        "Under Colors you can pick your own Main color, Secondary color, Background color and Font color with sliders, a hex code or the preset swatches. " +
         "The main color is used for the main buttons and highlights; the secondary color tints the frames and the lighter " +
         "buttons. Reset colors returns to the leather and gold defaults.",
 
@@ -73,22 +87,24 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "elsewhere or delete it. Clearing removes every title and note from the app until you add new ones or import an " +
         "export. If you rename or move a day's folder, its titles no longer match.",
 
-    "Security Modes" to
+    "Modes" to
+        "Word Cipher: every word has its own symbol. Anyone with the app can read it unless a passphrase shuffles the symbols. " +
+        "Low security.\n\n" +
+        "Letter Cipher: every character is written as one of many different symbols, picked at random, which hides letter " +
+        "patterns. An optional passphrase decides which symbols mean what. Low security. Neither low-security mode " +
+        "has an integrity check, and a wrong passphrase gives gibberish instead of an error.\n\n" +
         "Secure: the entry is compressed and encrypted with AES-256-GCM, using a key made from your passphrase. " +
         "Error-correction symbols let it survive smudges and misreads.\n\n" +
         "Ultimate: stronger key stretching (Argon2id) and extra error correction. It takes several seconds and about " +
         "128 MB of memory.\n\n" +
-        "Words: every word has its own symbol. Anyone with the app can read it unless a passphrase shuffles the symbols. " +
-        "Low security.\n\n" +
-        "Puzzle: every character is written as one of many different symbols, picked at random, which hides letter " +
-        "patterns. An optional passphrase decides which symbols mean what. Low security. Neither low-security mode " +
-        "has an integrity check, and a wrong passphrase gives gibberish instead of an error.",
+        "The mode buttons always run in the order Word Cipher, Letter Cipher, Secure, Ultimate. New entries start in the " +
+        "default mode, which is Word Cipher unless you change it in Tools, then Advanced; that mode's button is shown first.",
 
     "Passphrases" to
         "Whenever you save or open an entry the app asks for its passphrase. Tick \"Remember until I lock the " +
         "journal\" to avoid typing it again until then. Use long random words for Secure and Ultimate; Tools has no " +
         "recovery for a forgotten one.\n\n" +
-        "Favorite passphrases: Tools can store three standard passphrases. They appear as buttons for Words and Puzzle " +
+        "Favorite passphrases: Tools can store three standard passphrases. They appear as buttons for Word Cipher and Letter Cipher " +
         "entries only, and are stored encrypted by the Android key store on this device. They are not offered for Secure " +
         "or Ultimate entries, or when attachments are present.",
 
@@ -159,7 +175,7 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "No Add entry button: choose a journal folder in Tools first.\n\n" +
         "\"Wrong passphrase or damaged image\": check the passphrase, the mode and the images. If the entry used a key " +
         "card, load it in Tools.\n\n" +
-        "Gibberish in a Words or Puzzle entry: the passphrase is wrong, or one was used and you left it blank.\n\n" +
+        "Gibberish in a Word Cipher or Letter Cipher entry: the passphrase is wrong, or one was used and you left it blank.\n\n" +
         "\"Cannot open the folder\": Android has lost access to it. Choose it again in Tools.\n\n" +
         "Voice memo will not record: allow the microphone permission for the app in Android settings."
 )

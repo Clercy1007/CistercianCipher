@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -194,6 +195,47 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
+    var setStatus by remember { mutableStateOf("") }
+    var debugAsk by remember { mutableStateOf(false) }
+    val settingsSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u ->
+        val card = Session.card
+        if (u != null && card != null) {
+            scope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val data = SettingsFile.seal(card, Settings.exportJson(ctx))
+                        ctx.contentResolver.openOutputStream(u)!!.use { it.write(data) }
+                    }
+                }
+                setStatus = if (r.isSuccess) "Settings saved. Keep the key card: it is needed to open this file." else "Save failed: ${r.exceptionOrNull()?.message}"
+            }
+        }
+    }
+    val settingsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        val card = Session.card
+        if (u != null) {
+            if (card == null) {
+                setStatus = "Load the key card first (Key Card tab)."
+            } else {
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val data = ctx.contentResolver.openInputStream(u)!!.use { it.readBytes() }
+                            Settings.importJson(ctx, SettingsFile.open(card, data))
+                        }
+                    }
+                    setStatus = if (r.isSuccess) {
+                        advFiles = Settings.advFiles(ctx)
+                        advShares = Settings.advShares(ctx)
+                        "Imported ${r.getOrNull()} settings."
+                    } else {
+                        r.exceptionOrNull()?.message ?: "Import failed"
+                    }
+                }
+            }
+        }
+    }
+
     val tabs = listOf("General", "Passphrases", "Key Card", "Titles", "Video", "Advanced")
     var tab by remember { mutableIntStateOf(0) }
 
@@ -226,7 +268,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                                 "Changing the folder does not move entries already saved."
                         )
                         SectionTitle("Colors")
-                        for ((idx, name) in listOf(0 to "Main color", 1 to "Secondary color")) {
+                        for ((idx, name) in listOf(0 to "Main color", 1 to "Secondary color", 2 to "Background color", 3 to "Font color")) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(name, Modifier.weight(1f))
                                 androidx.compose.foundation.layout.Box(
@@ -234,16 +276,16 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                                         .padding(end = 8.dp)
                                         .size(28.dp)
                                         .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+                                        .background(when (idx) { 0 -> MaterialTheme.colorScheme.primary; 1 -> MaterialTheme.colorScheme.secondary; 2 -> MaterialTheme.colorScheme.background; else -> MaterialTheme.colorScheme.onBackground })
                                         .border(1.dp, androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), androidx.compose.foundation.shape.CircleShape)
                                 )
                                 TextButton(onClick = { pickFor = idx }) { Text("Change") }
                             }
                         }
-                        Text("The secondary color tints the frames and the lighter buttons. Text colors adjust to stay readable.")
+                        Text("The main color is for the main buttons, the secondary color tints the frames and lighter buttons, and the background and font colors are applied on top of the chosen theme. Text on the main and secondary colors adjusts to stay readable; the font color, if you set one, is used everywhere else.")
                         TextButton(onClick = { Settings.resetColors(ctx) }) { Text("Reset colors") }
                         SectionTitle("Appearance")
-                        for ((v, name) in listOf(0 to "Follow the system", 1 to "Light", 2 to "Dark")) {
+                        for ((v, name) in Settings.THEME_NAMES.withIndex()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 androidx.compose.material3.RadioButton(
                                     selected = Settings.themeMode == v,
@@ -314,7 +356,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
 
                         SectionTitle("Favorite Passphrases")
                         Text(
-                            "Three standard passphrases for Visible words and Puzzle entries, offered as buttons when you save or open one. " +
+                            "Three standard passphrases for Word Cipher and Letter Cipher entries, offered as buttons when you save or open one. " +
                                 "They are stored encrypted by the Android key store on this device, and are never offered for Secure or Ultimate."
                         )
                         for (i in 0 until Favorites.SLOTS) {
@@ -447,6 +489,52 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                             "Adds a shares control (1 to 6) to new entries. Every share is needed to read the entry, and each one alone " +
                                 "reveals nothing. Keep each share in a different place; losing one loses the entry."
                         )
+
+                        SectionTitle("Default Mode for New Entries")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (m in MODE_ORDER) {
+                                val pad = androidx.compose.foundation.layout.PaddingValues(2.dp)
+                                if (m == Settings.defaultMode) {
+                                    Button(onClick = {}, modifier = Modifier.weight(1f), contentPadding = pad) {
+                                        Text(m.label(), fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { Settings.setDefaultMode(ctx, m) }, modifier = Modifier.weight(1f), contentPadding = pad) {
+                                        Text(m.label(), fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    }
+                                }
+                            }
+                        }
+                        Text("New entries start in this mode, and its button is shown first. The others keep the order Word Cipher, Letter Cipher, Secure, Ultimate.")
+
+                        SectionTitle("Settings Backup")
+                        Text(
+                            "Saves every option in Tools (theme, colors, auto-lock, video options, default mode and the switches above) to a " +
+                                "file encrypted with the key card that is in memory. Passphrases, favorites, titles, entries, the key card " +
+                                "and fingerprint keys are never included. Importing needs the same key card."
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                if (Session.card == null) setStatus = "Load or create a key card first (Key Card tab)."
+                                else settingsSaver.launch("journal_settings.cjs")
+                            }) { Text("Export settings") }
+                            Button(onClick = {
+                                if (Session.card == null) setStatus = "Load the key card first (Key Card tab)."
+                                else settingsPicker.launch(arrayOf("*/*"))
+                            }) { Text("Import settings") }
+                        }
+                        if (setStatus.isNotEmpty()) Text(setStatus)
+
+                        SectionTitle("Debug Mode")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = DebugMode.on, onCheckedChange = { if (it) debugAsk = true else DebugMode.disable() })
+                            Text("Debug mode until the app restarts", Modifier.weight(1f))
+                        }
+                        Text(
+                            "Allows screenshots and screen recording, and stops the journal from locking when you leave the app. " +
+                                "Turning it on asks for the app passphrase or a fingerprint or face scan. It switches itself off whenever " +
+                                "the app restarts, and a red DEBUG MODE label shows while it is on."
+                        )
                     }
                 }
             }
@@ -455,15 +543,26 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
 
     if (pickFor >= 0) {
         ColorPickerDialog(
-            title = if (pickFor == 0) "Main color" else "Secondary color",
-            initial = if (pickFor == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+            title = when (pickFor) { 0 -> "Main color"; 1 -> "Secondary color"; 2 -> "Background color"; else -> "Font color" },
+            initial = when (pickFor) {
+                0 -> MaterialTheme.colorScheme.primary
+                1 -> MaterialTheme.colorScheme.secondary
+                2 -> MaterialTheme.colorScheme.background
+                else -> MaterialTheme.colorScheme.onBackground
+            },
             onPick = { c ->
-                if (pickFor == 0) Settings.setMainColor(ctx, c.toArgb()) else Settings.setAccentColor(ctx, c.toArgb())
+                when (pickFor) {
+                    0 -> Settings.setMainColor(ctx, c.toArgb())
+                    1 -> Settings.setAccentColor(ctx, c.toArgb())
+                    2 -> Settings.setThemeBg(ctx, c.toArgb())
+                    else -> Settings.setThemeFont(ctx, c.toArgb())
+                }
                 pickFor = -1
             },
             onCancel = { pickFor = -1 }
         )
     }
+    if (debugAsk) DebugEnableDialog { ok -> debugAsk = false; if (ok) DebugMode.enable() }
     if (bioTestOpen) BioTestDialog { bioTestOpen = false; bioTick++ }
     if (changeDialog) {
         ChangeAppPassDialog { msg ->

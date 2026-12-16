@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,9 +39,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChunkImage(file: DocumentFile) {
     val ctx = LocalContext.current
+    var askShare by remember { mutableStateOf(false) }
+    var shareError by remember { mutableStateOf("") }
     val bmp by produceState<Bitmap?>(null, file.uri) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -55,9 +59,42 @@ private fun ChunkImage(file: DocumentFile) {
     }
     val b = bmp
     if (b != null) {
-        Image(b.asImageBitmap(), contentDescription = "Cipher chunk", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
+        Image(
+            b.asImageBitmap(),
+            contentDescription = "Cipher chunk",
+            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { askShare = true }),
+            contentScale = ContentScale.Fit
+        )
     } else {
         Text("Loading...")
+    }
+    if (shareError.isNotEmpty()) Text(shareError)
+    if (askShare) {
+        AlertDialog(
+            onDismissRequest = { askShare = false },
+            title = { Text("Share this image?") },
+            text = { Text("Opens Android's share menu so you can choose how to send this cipher image.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askShare = false
+                    try {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = ctx.contentResolver.getType(file.uri) ?: "image/png"
+                            putExtra(android.content.Intent.EXTRA_STREAM, file.uri)
+                            clipData = android.content.ClipData.newRawUri("", file.uri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = android.content.Intent.createChooser(send, "Share cipher image")
+                        chooser.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        ctx.startActivity(chooser)
+                        shareError = ""
+                    } catch (e: Exception) {
+                        shareError = "Could not open the share menu: ${e.message}"
+                    }
+                }) { Text("Share") }
+            },
+            dismissButton = { TextButton(onClick = { askShare = false }) { Text("Cancel") } }
+        )
     }
 }
 

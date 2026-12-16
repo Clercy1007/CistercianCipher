@@ -34,20 +34,6 @@ import java.time.LocalDate
 
 class PendingFile(val uri: Uri, val name: String, val size: Long, val temp: File? = null, val kind: Int = Vault.KIND_FILE)
 
-private fun shortName(m: Mode) = when (m) {
-    Mode.SECURE -> "Secure"
-    Mode.ULTIMATE -> "Ultimate"
-    Mode.VISIBLE -> "Words"
-    Mode.PUZZLE -> "Puzzle"
-}
-
-private fun modeNote(m: Mode) = when (m) {
-    Mode.SECURE -> "Secure: encrypted (AES-256), compact. Needs a passphrase."
-    Mode.ULTIMATE -> "Ultimate: stronger key stretching and error correction. Slower. Needs a passphrase."
-    Mode.VISIBLE -> "Words: each word has its own symbol. Low security."
-    Mode.PUZZLE -> "Puzzle: every character is one of many symbols. Low security."
-}
-
 /** The new-entry panel: mode buttons above a long text box. Saving asks for the passphrase. */
 @Composable
 fun NewEntryPanel(
@@ -110,19 +96,19 @@ fun NewEntryPanel(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (m in Mode.values()) {
+            for (m in modesDefaultFirst(Settings.defaultMode)) {
                 if (m == mode) {
                     Button(onClick = {}, modifier = Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
-                        Text(shortName(m), fontSize = 12.sp, maxLines = 1)
+                        Text(m.label(), fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 } else {
                     OutlinedButton(onClick = { mode = m }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
-                        Text(shortName(m), fontSize = 12.sp, maxLines = 1)
+                        Text(m.label(), fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }
         }
-        Text(modeNote(mode), fontSize = 12.sp)
+        Text(mode.note(), fontSize = 12.sp)
 
         if (strong && advShares) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

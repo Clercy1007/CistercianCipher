@@ -5,11 +5,24 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.view.WindowCompat
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,6 +59,10 @@ class MainActivity : FragmentActivity() {
         WordCodec.init(applicationContext)
         VoiceRecorder.cleanup(applicationContext)
         Settings.initTheme(applicationContext)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent { JournalTheme { JournalApp() } }
     }
 }
@@ -66,7 +83,9 @@ fun JournalApp() {
             Session.clear()
         }
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_STOP) {
+            if (e == Lifecycle.Event.ON_STOP && DebugMode.on) {
+                stoppedAt = 0L
+            } else if (e == Lifecycle.Event.ON_STOP) {
                 stoppedAt = SystemClock.elapsedRealtime()
                 graceMs = if (LockGuard.external) maxOf(LockGuard.EXTERNAL_GRACE_MS, Settings.lockDelayMs) else Settings.lockDelayMs
                 if (graceMs <= 0L) lockNow.run() else handler.postDelayed(lockNow, graceMs)
@@ -84,14 +103,39 @@ fun JournalApp() {
         }
     }
 
-    Crossfade(targetState = unlocked, label = "cover") { open ->
-        if (open) {
-            JournalMain(onLock = {
-                unlocked = false
-                Session.clear()
-            })
+    val dark = isDarkTheme()
+    SideEffect {
+        val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        val lightIcons = unlocked && !dark
+        c.isAppearanceLightStatusBars = lightIcons
+        c.isAppearanceLightNavigationBars = lightIcons
+    }
+    LaunchedEffect(DebugMode.on) {
+        if (DebugMode.on) {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
-            CoverPage { unlocked = true }
+            activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Crossfade(targetState = unlocked, label = "cover") { open ->
+            if (open) {
+                JournalMain(onLock = {
+                    unlocked = false
+                    Session.clear()
+                })
+            } else {
+                CoverPage { unlocked = true }
+            }
+        }
+        if (DebugMode.on) {
+            Text(
+                "DEBUG MODE",
+                color = Color.Red,
+                fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 4.dp)
+            )
         }
     }
 }

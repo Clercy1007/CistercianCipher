@@ -10,6 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,9 +43,24 @@ fun BioTestDialog(onClose: () -> Unit) {
     val strong = remember { bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) }
     val weak = remember { bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) }
     fun add(s: String) { log = log + s }
+    var runId by remember { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        Bio.trace = { s -> add(s) }
+        onDispose { Bio.trace = null; Bio.remove(ctx, Bio.Slot.TEST) }
+    }
+    LaunchedEffect(runId) {
+        if (runId > 0) {
+            kotlinx.coroutines.delay(60_000)
+            if (running) {
+                add("No result arrived after 60 seconds, so the test was stopped. The scan result was lost somewhere between the phone and the app.")
+                Bio.remove(ctx, Bio.Slot.TEST)
+                running = false
+            }
+        }
+    }
 
     AlertDialog(
-        onDismissRequest = { if (!running) onClose() },
+        onDismissRequest = onClose,
         title = { Text("Fingerprint and face self-test") },
         text = {
             Column(
@@ -61,6 +78,7 @@ fun BioTestDialog(onClose: () -> Unit) {
                     Text("The round trip asks for two scans: one to store a random test secret, one to read it back. Nothing of yours is touched.")
                     Button(enabled = !running, onClick = {
                         running = true
+                        runId++
                         log = emptyList()
                         val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
                         val t0 = System.currentTimeMillis()
@@ -90,6 +108,6 @@ fun BioTestDialog(onClose: () -> Unit) {
                 for (line in log) Text(line)
             }
         },
-        confirmButton = { TextButton(enabled = !running, onClick = onClose) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } }
     )
 }

@@ -156,19 +156,14 @@ object Importer {
     }
 }
 
-private fun importModeName(m: Mode) = when (m) {
-    Mode.SECURE -> "Secure"
-    Mode.ULTIMATE -> "Ultimate"
-    Mode.VISIBLE -> "Words"
-    Mode.PUZZLE -> "Puzzle"
-}
+private fun importModeName(m: Mode) = m.label()
 
 /** The import panel: pick the mode, add images, sheets, photos or ZIPs, then check and import them as one entry. */
 @Composable
 fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf(Mode.SECURE) }
+    var mode by remember { mutableStateOf(Settings.defaultMode) }
     val sources = remember { mutableStateListOf<ImportSource>() }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -204,14 +199,14 @@ fun ImportPanel(date: LocalDate, onDone: () -> Unit, onCancel: () -> Unit) {
         )
         Text("Mode the cipher chunks were made with:")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (m in Mode.values()) {
+            for (m in modesDefaultFirst(Settings.defaultMode)) {
                 if (m == mode) {
                     Button(onClick = {}, modifier = Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
-                        Text(importModeName(m), fontSize = 12.sp, maxLines = 1)
+                        Text(importModeName(m), fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 } else {
                     OutlinedButton(enabled = !busy, onClick = { mode = m }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
-                        Text(importModeName(m), fontSize = 12.sp, maxLines = 1)
+                        Text(importModeName(m), fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }

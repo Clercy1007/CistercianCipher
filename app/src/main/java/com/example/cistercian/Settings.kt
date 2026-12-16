@@ -13,6 +13,21 @@ object Settings {
     var themeMode by mutableIntStateOf(0)
         private set
 
+    val THEME_NAMES = listOf("Follow the system", "Light", "Dark", "White", "Black", "OLED black", "Midnight", "Sage")
+
+    /** The mode new entries start in; it is shown first in the row of mode buttons. */
+    var defaultMode by mutableStateOf(Mode.VISIBLE)
+        private set
+    fun setDefaultMode(ctx: Context, m: Mode) { defaultMode = m; p(ctx).edit().putString("default_mode", m.name).apply() }
+
+    /** Page background and text colors chosen by the user; 0 means the theme's own. */
+    var themeBg by mutableIntStateOf(0)
+        private set
+    var themeFont by mutableIntStateOf(0)
+        private set
+    fun setThemeBg(ctx: Context, v: Int) { themeBg = v; p(ctx).edit().putInt("theme_bg", v).apply() }
+    fun setThemeFont(ctx: Context, v: Int) { themeFont = v; p(ctx).edit().putInt("theme_font", v).apply() }
+
     /** Custom colors as ARGB ints; 0 means the built-in color. */
     var mainColor by mutableIntStateOf(0)
         private set
@@ -65,6 +80,9 @@ object Settings {
     fun initTheme(ctx: Context) {
         val q = p(ctx)
         themeMode = q.getInt("theme", 0)
+        themeBg = q.getInt("theme_bg", 0)
+        themeFont = q.getInt("theme_font", 0)
+        defaultMode = runCatching { Mode.valueOf(q.getString("default_mode", "VISIBLE") ?: "VISIBLE") }.getOrDefault(Mode.VISIBLE)
         keepOriginal = q.getBoolean("keep_original", true)
         mainColor = q.getInt("main_color", 0)
         accentColor = q.getInt("accent_color", 0)
@@ -82,7 +100,9 @@ object Settings {
     fun resetColors(ctx: Context) {
         mainColor = 0
         accentColor = 0
-        p(ctx).edit().remove("main_color").remove("accent_color").apply()
+        themeBg = 0
+        themeFont = 0
+        p(ctx).edit().remove("main_color").remove("accent_color").remove("theme_bg").remove("theme_font").apply()
     }
     fun setBgType(ctx: Context, v: Int) { bgType = v; p(ctx).edit().putInt("bg_type", v).apply() }
     fun setBgColor(ctx: Context, v: Int) { bgColor = v; p(ctx).edit().putInt("bg_color", v).apply() }
@@ -99,4 +119,43 @@ object Settings {
 
     fun advShares(ctx: Context): Boolean = p(ctx).getBoolean("adv_shares", false)
     fun setAdvShares(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("adv_shares", v).apply()
+
+    /** Every setting as JSON, for the settings file. The background picture path is left out: it only exists on this phone. */
+    fun exportJson(ctx: Context): org.json.JSONObject {
+        val o = org.json.JSONObject()
+        for ((k, v) in p(ctx).all) {
+            if (k == "bg_picture") continue
+            when (v) {
+                is Int -> o.put(k, org.json.JSONArray().put("i").put(v))
+                is Boolean -> o.put(k, org.json.JSONArray().put("b").put(v))
+                is String -> o.put(k, org.json.JSONArray().put("s").put(v))
+                is Long -> o.put(k, org.json.JSONArray().put("l").put(v))
+                else -> {}
+            }
+        }
+        return o
+    }
+
+    /** Applies a settings file's contents and reloads everything. Returns how many settings were applied. */
+    fun importJson(ctx: Context, o: org.json.JSONObject): Int {
+        val e = p(ctx).edit()
+        var n = 0
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k == "bg_picture") continue
+            val a = o.optJSONArray(k) ?: continue
+            when (a.optString(0)) {
+                "i" -> e.putInt(k, a.getInt(1))
+                "b" -> e.putBoolean(k, a.getBoolean(1))
+                "s" -> e.putString(k, a.getString(1))
+                "l" -> e.putLong(k, a.getLong(1))
+                else -> continue
+            }
+            n++
+        }
+        e.apply()
+        initTheme(ctx)
+        return n
+    }
 }

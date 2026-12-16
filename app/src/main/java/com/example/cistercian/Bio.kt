@@ -2,6 +2,8 @@ package com.example.cistercian
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -29,6 +31,10 @@ object Bio {
         CARD("journal_bio_card", "bio_card"),
         TEST("journal_bio_test", "bio_test")
     }
+
+    /** Set by the self-test to see what the scan prompt reports. */
+    @Volatile var trace: ((String) -> Unit)? = null
+    @Volatile private var lastEnd = 0L
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("journal_bio", Context.MODE_PRIVATE)
     private fun keystore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -67,11 +73,15 @@ object Bio {
     ) {
         val cb = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                lastEnd = System.currentTimeMillis()
+                trace?.invoke("Scan accepted")
                 val c = result.cryptoObject?.cipher
                 if (c == null) fail("The scan did not unlock the key") else ok(c)
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                lastEnd = System.currentTimeMillis()
+                trace?.invoke("Scan ended with code $errorCode: $errString")
                 fail(errString.toString())
             }
         }
@@ -81,8 +91,17 @@ object Bio {
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButtonText(negative)
             .build()
-        BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), cb)
-            .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        // A prompt opened while the previous one is still closing loses its result, so wait for the old one to finish.
+        val wait = (700L - (System.currentTimeMillis() - lastEnd)).coerceIn(0L, 700L)
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                trace?.invoke("Showing scan prompt")
+                BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), cb)
+                    .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+            } catch (e: Exception) {
+                fail(e.message ?: "Could not show the scan prompt")
+            }
+        }, wait)
     }
 
     /** Scans, then keeps [secret] behind the scan. Calls [done] with null on success, or a message. */

@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -370,6 +372,18 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
         onDismissRequest = { cancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        SideEffect {
+            if (dialogWindow != null) {
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
+                dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (android.os.Build.VERSION.SDK_INT >= 29) dialogWindow.isNavigationBarContrastEnforced = false
+                val ic = androidx.core.view.WindowCompat.getInsetsController(dialogWindow, dialogWindow.decorView)
+                ic.isAppearanceLightStatusBars = false
+                ic.isAppearanceLightNavigationBars = false
+            }
+        }
         Box(Modifier.fillMaxSize().background(Color(0xFF2A1A0E))) {
             if (coverId != 0) {
                 androidx.compose.foundation.Image(
@@ -379,7 +393,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier.weight(1f).fillMaxWidth().padding(12.dp),
                     contentAlignment = Alignment.Center
@@ -442,7 +456,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.45f))
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 40.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
