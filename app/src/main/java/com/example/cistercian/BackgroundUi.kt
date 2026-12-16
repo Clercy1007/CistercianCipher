@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +34,7 @@ fun BackgroundChoiceDialog(onChoose: (BgSpec) -> Unit, onCancel: () -> Unit) {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { runCatching { importBackground(ctx, u) } }
                 val p = r.getOrNull()
-                if (p != null) onChoose(BgSpec(3, 0, p)) else msg = r.exceptionOrNull()?.message ?: "Could not use that picture"
+                if (p != null) onChoose(BgSpec(3, Settings.bgColor, p, Settings.bgFit)) else msg = r.exceptionOrNull()?.message ?: "Could not use that picture"
             }
         }
     }
@@ -56,6 +58,14 @@ fun BackgroundChoiceDialog(onChoose: (BgSpec) -> Unit, onCancel: () -> Unit) {
                 Text("Make a new copy of this video log with a different background. The original is kept. Every frame is processed, so this takes a while.")
                 Button(onClick = { pickColor = true }) { Text("Solid color") }
                 Button(onClick = { onChoose(BgSpec(2, 0, "")) }) { Text("Blurred room") }
+                Text("Picture fit (empty areas use the background color)")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((i, label) in FIT_NAMES.withIndex()) {
+                        val pad = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
+                        if (Settings.bgFit == i) Button(onClick = { Settings.setBgFit(ctx, i) }, contentPadding = pad) { Text(label) }
+                        else OutlinedButton(onClick = { Settings.setBgFit(ctx, i) }, contentPadding = pad) { Text(label) }
+                    }
+                }
                 Button(onClick = { picker.launch(arrayOf("image/*")) }) { Text("Picture") }
                 if (msg.isNotEmpty()) Text(msg)
             }

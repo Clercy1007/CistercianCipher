@@ -15,6 +15,7 @@ import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
@@ -39,6 +40,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
@@ -140,7 +145,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
     val previewView = remember {
         PreviewView(ctx).also {
             it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            it.scaleType = PreviewView.ScaleType.FIT_CENTER
+            it.scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
@@ -201,7 +206,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                 val p = future.get()
                 provider = p
                 p.unbindAll()
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val preview = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 if (kind == CaptureKind.PHOTO) {
                     val ic = ImageCapture.Builder().build()
@@ -329,7 +334,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
         seconds = 0
         synchronized(track) { track.frames.clear() }
         lastMaskNs = -1L
-        recBg = if (Settings.bgType != 0) BgSpec(Settings.bgType, Settings.bgColor, Settings.bgPicture) else null
+        recBg = if (Settings.bgType != 0) BgSpec(Settings.bgType, Settings.bgColor, Settings.bgPicture, Settings.bgFit) else null
         recStartNs = SystemClock.elapsedRealtimeNanos()
         recording = vc.output.prepareRecording(ctx, opts).withAudioEnabled().start(executor) { ev ->
             if (ev is VideoRecordEvent.Finalize) {
@@ -359,127 +364,144 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
         if (r != null) r.stop() else onDone(null)
     }
 
+    val coverId = remember { ctx.resources.getIdentifier("journal_cover", "drawable", ctx.packageName) }
+    val bgFit = Settings.bgFit
     Dialog(
         onDismissRequest = { cancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (granted) {
-                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Color(0xFF2A1A0E))) {
+            if (coverId != 0) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(coverId),
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
-            if (kind == CaptureKind.VIDEO && granted && bgType != 0) {
-                val pic = remember(bgPath) {
-                    val p = bgPath.substringBefore('?')
-                    if (p.isNotEmpty()) BitmapFactory.decodeFile(p)?.asImageBitmap() else null
-                }
-                Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-                    val m = maskBmp ?: return@Canvas
-                    val ar = imgAspect
-                    val cw = size.width
-                    val ch = size.height
-                    val dw: Float
-                    val dh: Float
-                    if (cw / ch > ar) {
-                        dh = ch
-                        dw = ch * ar
-                    } else {
-                        dw = cw
-                        dh = cw / ar
-                    }
-                    val ox = (cw - dw) / 2f
-                    val oy = (ch - dh) / 2f
-                    val dOff = IntOffset(ox.toInt(), oy.toInt())
-                    val dSize = IntSize(dw.toInt(), dh.toInt())
-                    val pivot = Offset(ox + dw / 2f, oy + dh / 2f)
-                    when (bgType) {
-                        1 -> drawRect(Color(bgColor), Offset(ox, oy), Size(dw, dh))
-                        2 -> {
-                            val b = blurBmp
-                            if (b != null) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier.weight(1f).fillMaxWidth().padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val ar = 0.75f
+                    val winW = if (maxWidth / maxHeight > ar) maxHeight * ar else maxWidth
+                    Box(
+                        Modifier
+                            .width(winW)
+                            .height(winW / ar)
+                            .shadow(8.dp)
+                            .border(2.dp, Color(0xFFD9B45A))
+                            .background(Color.Black)
+                    ) {
+                        if (granted) {
+                            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                        }
+                        if (kind == CaptureKind.VIDEO && granted && bgType != 0) {
+                            val pic = remember(bgPath) {
+                                val p = bgPath.substringBefore('?')
+                                if (p.isNotEmpty()) BitmapFactory.decodeFile(p)?.asImageBitmap() else null
+                            }
+                            Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+                                val m = maskBmp ?: return@Canvas
+                                val dw = size.width
+                                val dh = size.height
+                                val dOff = IntOffset(0, 0)
+                                val dSize = IntSize(dw.toInt(), dh.toInt())
+                                val pivot = Offset(dw / 2f, dh / 2f)
+                                when (bgType) {
+                                    1 -> drawRect(Color(bgColor), Offset.Zero, Size(dw, dh))
+                                    2 -> {
+                                        val b = blurBmp
+                                        if (b != null) {
+                                            withTransform({ if (front) scale(-1f, 1f, pivot) }) {
+                                                drawImage(b, dstOffset = dOff, dstSize = dSize, filterQuality = FilterQuality.Low)
+                                            }
+                                        }
+                                    }
+                                    3 -> if (pic != null) {
+                                        drawRect(Color(bgColor), Offset.Zero, Size(dw, dh))
+                                        val r = fitRects(pic.width, pic.height, dSize.width, dSize.height, bgFit)
+                                        drawImage(
+                                            pic,
+                                            srcOffset = IntOffset(r[0], r[1]),
+                                            srcSize = IntSize(r[2] - r[0], r[3] - r[1]),
+                                            dstOffset = IntOffset(r[4], r[5]),
+                                            dstSize = IntSize(r[6] - r[4], r[7] - r[5])
+                                        )
+                                    }
+                                }
                                 withTransform({ if (front) scale(-1f, 1f, pivot) }) {
-                                    drawImage(b, dstOffset = dOff, dstSize = dSize, filterQuality = FilterQuality.Low)
+                                    drawImage(m, dstOffset = dOff, dstSize = dSize, blendMode = BlendMode.DstIn, filterQuality = FilterQuality.Low)
                                 }
                             }
                         }
-                        3 -> if (pic != null) {
-                            val target = dw / dh
-                            val pa = pic.width.toFloat() / pic.height
-                            val sw: Int
-                            val sh: Int
-                            if (pa > target) {
-                                sh = pic.height
-                                sw = (pic.height * target).toInt()
-                            } else {
-                                sw = pic.width
-                                sh = (pic.width / target).toInt()
-                            }
-                            drawImage(
-                                pic,
-                                srcOffset = IntOffset((pic.width - sw) / 2, (pic.height - sh) / 2),
-                                srcSize = IntSize(sw, sh),
-                                dstOffset = dOff,
-                                dstSize = dSize
-                            )
-                        }
-                    }
-                    withTransform({ if (front) scale(-1f, 1f, pivot) }) {
-                        drawImage(m, dstOffset = dOff, dstSize = dSize, blendMode = BlendMode.DstIn, filterQuality = FilterQuality.Low)
                     }
                 }
-            }
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (denied) Text("Camera permission is needed. Allow it in Android settings.", color = Color.White)
-                if (msg.isNotEmpty()) Text(msg, color = Color.White)
-                if (kind == CaptureKind.VIDEO && recording != null) {
-                    Text("Recording %d:%02d (3:00 maximum)".format(seconds / 60, seconds % 60), color = Color.White)
-                }
-                if (kind == CaptureKind.VIDEO) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for ((t, label) in listOf(0 to "None", 1 to "Color", 2 to "Blur", 3 to "Picture")) {
-                            val chosen = bgType == t
-                            val onPress: () -> Unit = {
-                                when (t) {
-                                    1 -> { Settings.setBgType(ctx, 1); pickColor = true }
-                                    3 -> if (Settings.bgPicture.isEmpty()) picturePicker.launch(arrayOf("image/*")) else Settings.setBgType(ctx, 3)
-                                    else -> Settings.setBgType(ctx, t)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (denied) Text("Camera permission is needed. Allow it in Android settings.", color = Color.White)
+                    if (msg.isNotEmpty()) Text(msg, color = Color.White)
+                    if (kind == CaptureKind.VIDEO && recording != null) {
+                        Text("Recording %d:%02d (3:00 maximum)".format(seconds / 60, seconds % 60), color = Color.White)
+                    }
+                    if (kind == CaptureKind.VIDEO) {
+                        val small = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((t, label) in listOf(0 to "None", 1 to "Color", 2 to "Blur", 3 to "Picture")) {
+                                val chosen = bgType == t
+                                val onPress: () -> Unit = {
+                                    when (t) {
+                                        1 -> { Settings.setBgType(ctx, 1); pickColor = true }
+                                        3 -> if (Settings.bgPicture.isEmpty()) picturePicker.launch(arrayOf("image/*")) else Settings.setBgType(ctx, 3)
+                                        else -> Settings.setBgType(ctx, t)
+                                    }
+                                }
+                                if (chosen) {
+                                    Button(onClick = onPress, contentPadding = small) { Text(label) }
+                                } else {
+                                    OutlinedButton(onClick = onPress, contentPadding = small) { Text(label) }
                                 }
                             }
-                            if (chosen) {
-                                Button(onClick = onPress, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(label) }
-                            } else {
-                                OutlinedButton(onClick = onPress, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text(label) }
+                        }
+                        if (bgType == 3) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for ((i, label) in FIT_NAMES.withIndex()) {
+                                    val chosen = bgFit == i
+                                    val onPress: () -> Unit = { Settings.setBgFit(ctx, i) }
+                                    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 5.dp)
+                                    if (chosen) Button(onClick = onPress, contentPadding = pad) { Text(label) }
+                                    else OutlinedButton(onClick = onPress, contentPadding = pad) { Text(label) }
+                                }
                             }
+                            TextButton(onClick = { picturePicker.launch(arrayOf("image/*")) }) { Text("Choose another picture") }
+                        }
+                        if (bgType != 0) {
+                            Text("Preview of the background. It is applied to the video when you save the entry.", color = Color.White)
                         }
                     }
-                    if (bgType == 3) {
-                        TextButton(onClick = { picturePicker.launch(arrayOf("image/*")) }) { Text("Choose another picture") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (kind == CaptureKind.PHOTO) {
+                            Button(enabled = granted && imageCapture != null, onClick = { takePhoto() }) { Text("Take photo") }
+                            TextButton(onClick = { front = !front }) { Text("Flip camera") }
+                        } else if (recording == null) {
+                            Button(enabled = granted && videoCapture != null, onClick = { startVideo() }) { Text("Start recording") }
+                        } else {
+                            Button(onClick = { recording?.stop() }) { Text("Stop and keep") }
+                        }
+                        TextButton(onClick = { cancel() }) { Text(if (recording != null) "Discard" else "Cancel") }
                     }
-                    if (bgType != 0) {
-                        Text("Preview of the background. It is applied to the video when you save the entry.", color = Color.White)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (kind == CaptureKind.PHOTO) {
-                        Button(enabled = granted && imageCapture != null, onClick = { takePhoto() }) { Text("Take photo") }
-                        TextButton(onClick = { front = !front }) { Text("Flip camera") }
-                    } else if (recording == null) {
-                        Button(enabled = granted && videoCapture != null, onClick = { startVideo() }) { Text("Start recording") }
-                    } else {
-                        Button(onClick = { recording?.stop() }) { Text("Stop and keep") }
-                    }
-                    TextButton(onClick = { cancel() }) { Text(if (recording != null) "Discard" else "Cancel") }
                 }
             }
         }
     }
+
     if (pickColor) {
         ColorPickerDialog(
             title = "Background color",
@@ -535,7 +557,7 @@ fun VideoPlayerCard(title: String, bytes: ByteArray, onClose: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title)
         AndroidView(
             factory = { c ->

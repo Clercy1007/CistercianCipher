@@ -27,6 +27,11 @@ object Settings {
     var bgPicture by mutableStateOf("")
         private set
 
+    /** How a background picture fits the frame: 0 fill (crop), 1 whole picture, 2 fit width, 3 fit height, 4 stretch. */
+    var bgFit by mutableIntStateOf(0)
+        private set
+    fun setBgFit(ctx: Context, v: Int) { bgFit = v; p(ctx).edit().putInt("bg_fit", v).apply() }
+
     /** Keep the unedited video log next to the background-replaced one. Off means only the replaced version is saved. */
     var keepOriginal by mutableStateOf(true)
         private set
@@ -40,6 +45,7 @@ object Settings {
         mainColor = q.getInt("main_color", 0)
         accentColor = q.getInt("accent_color", 0)
         bgType = q.getInt("bg_type", 0)
+        bgFit = q.getInt("bg_fit", 0)
         bgColor = q.getInt("bg_color", 0xFF3E6B9E.toInt())
         bgPicture = q.getString("bg_picture", "") ?: ""
     }

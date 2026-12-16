@@ -23,7 +23,58 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 /** The background chosen for a video log: type 1 color, 2 blur, 3 picture. */
-class BgSpec(val type: Int, val color: Int, val picture: String)
+class BgSpec(val type: Int, val color: Int, val picture: String, val fit: Int = 0)
+
+val FIT_NAMES = listOf("Fill", "Whole", "Width", "Height", "Stretch")
+
+/**
+ * How a picture of size pw by ph is placed in a frame of size fw by fh. Returns source left, top, right, bottom followed by
+ * destination left, top, right, bottom. Fit 0 fills the frame and crops, 1 shows the whole picture, 2 matches the width,
+ * 3 matches the height, 4 stretches. Uncovered areas show the background color.
+ */
+fun fitRects(pw: Int, ph: Int, fw: Int, fh: Int, fit: Int): IntArray = when (fit) {
+    4 -> intArrayOf(0, 0, pw, ph, 0, 0, fw, fh)
+    0 -> {
+        val s = maxOf(fw.toFloat() / pw, fh.toFloat() / ph)
+        val sw = (fw / s).toInt().coerceAtMost(pw)
+        val sh = (fh / s).toInt().coerceAtMost(ph)
+        val sl = (pw - sw) / 2
+        val st = (ph - sh) / 2
+        intArrayOf(sl, st, sl + sw, st + sh, 0, 0, fw, fh)
+    }
+    1 -> {
+        val s = minOf(fw.toFloat() / pw, fh.toFloat() / ph)
+        val dw = (pw * s).toInt()
+        val dh = (ph * s).toInt()
+        val dl = (fw - dw) / 2
+        val dt = (fh - dh) / 2
+        intArrayOf(0, 0, pw, ph, dl, dt, dl + dw, dt + dh)
+    }
+    2 -> {
+        val s = fw.toFloat() / pw
+        val dh = (ph * s).toInt()
+        if (dh <= fh) {
+            val dt = (fh - dh) / 2
+            intArrayOf(0, 0, pw, ph, 0, dt, fw, dt + dh)
+        } else {
+            val sh = (fh / s).toInt().coerceAtMost(ph)
+            val st = (ph - sh) / 2
+            intArrayOf(0, st, pw, st + sh, 0, 0, fw, fh)
+        }
+    }
+    else -> {
+        val s = fh.toFloat() / ph
+        val dw = (pw * s).toInt()
+        if (dw <= fw) {
+            val dl = (fw - dw) / 2
+            intArrayOf(0, 0, pw, ph, dl, 0, dl + dw, fh)
+        } else {
+            val sw = (fw / s).toInt().coerceAtMost(pw)
+            val sl = (pw - sw) / 2
+            intArrayOf(sl, 0, sl + sw, ph, 0, 0, fw, fh)
+        }
+    }
+}
 
 /** One low-resolution "how much is background" picture (255 = background), taken during recording. */
 class MaskFrame(val tNs: Long, val data: ByteArray)
@@ -212,25 +263,14 @@ object VideoBackground {
         val uh = if (rotation % 180 == 0) fh else fw
         val up = Bitmap.createBitmap(uw, uh, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(up)
+        canvas.drawColor(bg.color or (0xFF shl 24))
         if (bg.type == 3) {
             val pic = BitmapFactory.decodeFile(bg.picture.substringBefore('?'))
             if (pic != null) {
-                val target = uw.toFloat() / uh
-                val pa = pic.width.toFloat() / pic.height
-                val src = if (pa > target) {
-                    val sw = (pic.height * target).toInt()
-                    Rect((pic.width - sw) / 2, 0, (pic.width + sw) / 2, pic.height)
-                } else {
-                    val sh = (pic.width / target).toInt()
-                    Rect(0, (pic.height - sh) / 2, pic.width, (pic.height + sh) / 2)
-                }
-                canvas.drawBitmap(pic, src, Rect(0, 0, uw, uh), null)
+                val r = fitRects(pic.width, pic.height, uw, uh, bg.fit)
+                canvas.drawBitmap(pic, Rect(r[0], r[1], r[2], r[3]), Rect(r[4], r[5], r[6], r[7]), null)
                 pic.recycle()
-            } else {
-                canvas.drawColor(bg.color)
             }
-        } else {
-            canvas.drawColor(bg.color)
         }
         val m = Matrix().apply { postRotate(((360 - rotation) % 360).toFloat()) }
         val frameOriented = if (rotation == 0) up else Bitmap.createBitmap(up, 0, 0, uw, uh, m, true)
