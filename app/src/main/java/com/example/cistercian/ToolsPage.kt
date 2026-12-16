@@ -167,6 +167,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
     var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
     var cardStatus by remember { mutableStateOf("") }
     var bioTick by remember { mutableIntStateOf(0) }
+    var bioTestOpen by remember { mutableStateOf(false) }
     var bioStatus by remember { mutableStateOf("") }
     val bioOk = remember(bioTick) { Bio.available(ctx) }
     val cardLoaded = remember(cardTick) { Session.card != null }
@@ -309,6 +310,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                             }
                         )
                         if (bioStatus.isNotEmpty()) Text(bioStatus)
+                        TextButton(onClick = { bioTestOpen = true }) { Text("Run fingerprint and face self-test") }
 
                         SectionTitle("Favorite Passphrases")
                         Text(
@@ -462,6 +464,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
             onCancel = { pickFor = -1 }
         )
     }
+    if (bioTestOpen) BioTestDialog { bioTestOpen = false; bioTick++ }
     if (changeDialog) {
         ChangeAppPassDialog { msg ->
             changeDialog = false

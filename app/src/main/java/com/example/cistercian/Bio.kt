@@ -26,7 +26,8 @@ import javax.crypto.spec.GCMParameterSpec
 object Bio {
     enum class Slot(val alias: String, val pref: String) {
         COVER("journal_bio_cover", "bio_cover"),
-        CARD("journal_bio_card", "bio_card")
+        CARD("journal_bio_card", "bio_card"),
+        TEST("journal_bio_test", "bio_test")
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("journal_bio", Context.MODE_PRIVATE)
