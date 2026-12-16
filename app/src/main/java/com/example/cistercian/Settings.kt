@@ -34,6 +34,11 @@ object Settings {
     /** Background replacement quality, 0 Fast to 3 Maximum. */
     var bgQuality by mutableIntStateOf(1)
         private set
+
+    /** Save a quick version first, then improve it step by step up to the chosen quality. */
+    var progressive by mutableStateOf(false)
+        private set
+    fun setProgressive(ctx: Context, v: Boolean) { progressive = v; p(ctx).edit().putBoolean("progressive", v).apply() }
     fun setBgQuality(ctx: Context, v: Int) { bgQuality = v; p(ctx).edit().putInt("bg_quality", v).apply() }
 
     val LOCK_OPTIONS = listOf(
@@ -66,6 +71,7 @@ object Settings {
         bgType = q.getInt("bg_type", 0)
         bgFit = q.getInt("bg_fit", 0)
         bgQuality = q.getInt("bg_quality", 1)
+        progressive = q.getBoolean("progressive", false)
         lockOption = q.getInt("lock_option", 2)
         bgColor = q.getInt("bg_color", 0xFF3E6B9E.toInt())
         bgPicture = q.getString("bg_picture", "") ?: ""

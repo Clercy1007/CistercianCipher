@@ -80,11 +80,14 @@ private fun ChangeAppPassDialog(onClose: (String?) -> Unit) {
                         scope.launch {
                             val ok = withContext(Dispatchers.Default) {
                                 val changed = AppLock.change(ctx, old, new1)
-                                if (changed) Labels.rekey(ctx, old, new1)
+                                if (changed) {
+                                    Labels.rekey(ctx, old, new1)
+                                    Bio.remove(ctx, Bio.Slot.COVER)
+                                }
                                 changed
                             }
                             busy = false
-                            if (ok) onClose("App passphrase changed.") else error = "The current passphrase is wrong"
+                            if (ok) onClose("App passphrase changed. Fingerprint or face unlock for the cover, if it was on, was turned off: turn it on again in Tools.") else error = "The current passphrase is wrong"
                         }
                     }
                 }
@@ -163,6 +166,9 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
     var cardTick by remember { mutableIntStateOf(0) }
     var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
     var cardStatus by remember { mutableStateOf("") }
+    var bioTick by remember { mutableIntStateOf(0) }
+    var bioStatus by remember { mutableStateOf("") }
+    val bioOk = remember(bioTick) { Bio.available(ctx) }
     val cardLoaded = remember(cardTick) { Session.card != null }
     val cardSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { u ->
         val b = cardBmp
@@ -267,6 +273,43 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                         Button(onClick = { changeDialog = true }) { Text("Change app passphrase") }
                         if (appPassStatus.isNotEmpty()) Text(appPassStatus)
 
+                        SectionTitle("Fingerprint or Face Unlock")
+                        val coverBio = remember(bioTick) { Bio.isStored(ctx, Bio.Slot.COVER) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = coverBio,
+                                enabled = bioOk || coverBio,
+                                onCheckedChange = { on ->
+                                    if (on) {
+                                        val k = Session.labelKey
+                                        if (k == null) {
+                                            bioStatus = "Lock the journal and open it with the passphrase first."
+                                        } else {
+                                            Bio.store(ctx as androidx.fragment.app.FragmentActivity, Bio.Slot.COVER, k.copyOf(), "Turn on fingerprint or face unlock") { err ->
+                                                bioStatus = err ?: "Fingerprint or face unlock is on for the cover."
+                                                bioTick++
+                                            }
+                                        }
+                                    } else {
+                                        Bio.remove(ctx, Bio.Slot.COVER)
+                                        bioTick++
+                                        bioStatus = "Fingerprint or face unlock is off. The passphrase always works."
+                                    }
+                                }
+                            )
+                            Text("Open the cover with fingerprint or face", Modifier.weight(1f))
+                        }
+                        Text(
+                            if (bioOk) {
+                                "Touching the shield asks for a scan first, with a button to use the passphrase instead. Only strong " +
+                                    "biometrics qualify: every fingerprint sensor, and face unlock only on phones that class it as strong. " +
+                                    "Adding or removing a fingerprint or face, or changing the app passphrase, turns this off."
+                            } else {
+                                "No strong fingerprint or face unlock is set up on this phone, so this is unavailable."
+                            }
+                        )
+                        if (bioStatus.isNotEmpty()) Text(bioStatus)
+
                         SectionTitle("Favorite Passphrases")
                         Text(
                             "Three standard passphrases for Visible words and Puzzle entries, offered as buttons when you save or open one. " +
@@ -296,6 +339,43 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                             Text("Forget key card")
                         }
                         Text(if (cardLoaded) "A key card is in memory." else "No key card in memory.")
+
+                        SectionTitle("Fingerprint or Face Key")
+                        val cardBio = remember(bioTick) { Bio.isStored(ctx, Bio.Slot.CARD) }
+                        Text(
+                            if (cardBio) "The key card is kept on this phone behind your fingerprint or face." else
+                                "The key card is not kept on this phone. Keeping it lets a scan act as the key for Secure and Ultimate entries."
+                        )
+                        Button(enabled = cardLoaded && bioOk, onClick = {
+                            val k = Session.card
+                            if (k != null) {
+                                Bio.store(ctx as androidx.fragment.app.FragmentActivity, Bio.Slot.CARD, k.copyOf(), "Keep the key card on this phone") { err ->
+                                    cardStatus = err ?: "The key card is now kept behind your fingerprint or face."
+                                    bioTick++
+                                }
+                            }
+                        }) { Text("Keep loaded key card behind a scan") }
+                        Button(enabled = cardBio && bioOk, onClick = {
+                            Bio.load(ctx as androidx.fragment.app.FragmentActivity, Bio.Slot.CARD, "Unlock the key card", "Cancel") { key, err ->
+                                if (key != null) {
+                                    Session.card = key
+                                    cardTick++
+                                    cardStatus = "Key card loaded with fingerprint or face."
+                                } else {
+                                    cardStatus = err ?: "Could not unlock the key card"
+                                    bioTick++
+                                }
+                            }
+                        }) { Text("Load key card with a scan") }
+                        Button(enabled = cardBio, onClick = {
+                            Bio.remove(ctx, Bio.Slot.CARD)
+                            bioTick++
+                            cardStatus = "The stored key card was removed from this phone."
+                        }) { Text("Remove key card from this phone") }
+                        Text(
+                            "Keep the saved key card image as your backup. The stored copy is erased if fingerprints or faces change, " +
+                                "or the phone is reset, and it never leaves this phone."
+                        )
                         val card = cardBmp
                         if (card != null) {
                             Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
@@ -325,6 +405,15 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                         Text(
                             "Higher quality uses a higher video bitrate (3, 5, 8 or 10 megabits per second, roughly 22 to 75 MB a minute) " +
                                 "and finer edge work. After each save a one-line report shows which masks were used and how long it took."
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = Settings.progressive, onCheckedChange = { Settings.setProgressive(ctx, it) })
+                            Text("Progressive quality steps", Modifier.weight(1f))
+                        }
+                        Text(
+                            "On: a quick Fast version is saved first, then improved one step at a time up to the quality chosen above, each " +
+                                "step replacing the last. A button appears while it works to keep the current version and skip the rest. " +
+                                "Off: one pass at the chosen quality. The total time is longer than a single pass at the top quality."
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = Settings.keepOriginal, onCheckedChange = { Settings.setKeepOriginal(ctx, it) })

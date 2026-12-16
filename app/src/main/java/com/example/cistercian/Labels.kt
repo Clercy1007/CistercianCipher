@@ -104,8 +104,11 @@ object Labels {
 
     /** Called when the journal is unlocked with the app passphrase. A list that cannot be read is set aside, not erased. */
     @Synchronized
-    fun unlock(ctx: Context, pass: String) {
-        val key = kdf(pass, salt(ctx))
+    fun unlock(ctx: Context, pass: String) = unlockWithKey(ctx, kdf(pass, salt(ctx)))
+
+    /** Opens the list with an already known key, for example one released by a fingerprint scan. */
+    @Synchronized
+    fun unlockWithKey(ctx: Context, key: ByteArray) {
         Session.labelKey = key
         val loaded = readStore(ctx, key)
         if (loaded == null) {

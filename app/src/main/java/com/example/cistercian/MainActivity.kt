@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +29,7 @@ object LockGuard {
     const val EXTERNAL_GRACE_MS = 300_000L
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
         LockGuard.external = true
         super.startActivityForResult(intent, requestCode, options)

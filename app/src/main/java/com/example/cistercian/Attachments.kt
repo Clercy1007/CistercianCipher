@@ -64,7 +64,7 @@ object Attachments {
         input: java.io.InputStream,
         pass: String,
         card: ByteArray?
-    ) {
+    ): DocumentFile {
         val entryName = dir.name ?: error("Cannot read the entry folder")
         val f = dir.createFile("application/octet-stream", nextName(dir, entryName, tag))
             ?: error("Cannot create the attachment file")
@@ -76,6 +76,7 @@ object Attachments {
             f.delete()
             throw e
         }
+        return f
     }
 
     suspend fun addFromUri(ctx: Context, dir: DocumentFile, uri: Uri, pass: String, card: ByteArray?): Result<String> =
@@ -118,26 +119,52 @@ object Attachments {
                 FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
                 return@runCatching "Saved $name"
             }
-            val out = File(ctx.cacheDir, "memo_bg_" + System.nanoTime() + ".mp4")
+            val target = Settings.bgQuality.coerceIn(0, 3)
+            val steps = if (Settings.progressive && target > 0) (0..target).toList() else listOf(target)
+            val bgName = name.removeSuffix(".mp4") + " (background).mp4"
+            Progressive.stopRequested = false
+            Progressive.active = steps.size > 1
+            var current: DocumentFile? = null
             var failure: String? = null
+            var stepNote = ""
             var report = ""
+            var doneLevel = -1
             try {
-                onProgress("Replacing the background: 0%")
-                report = VideoBackground.process(ctx, file, out, cap.bg, cap.track) { pct -> onProgress("Replacing the background: $pct%") }
-            } catch (e: Exception) {
-                failure = e.message ?: "unknown problem"
+                for ((si, lvl) in steps.withIndex()) {
+                    if (si > 0 && Progressive.stopRequested) break
+                    val out = File(ctx.cacheDir, "memo_bg_" + System.nanoTime() + ".mp4")
+                    val label = if (steps.size > 1) "Step ${si + 1} of ${steps.size} (${VideoBackground.QUALITY_NAMES[lvl]})" else "Replacing the background"
+                    try {
+                        onProgress("$label: 0%")
+                        report = VideoBackground.process(ctx, file, out, cap.bg, cap.track, lvl, { si > 0 && Progressive.stopRequested }) { pct ->
+                            onProgress("$label: $pct%")
+                        }
+                        onProgress("Encrypting...")
+                        val doc = FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
+                        current?.delete()
+                        current = doc
+                        doneLevel = lvl
+                    } catch (e: StopRequested) {
+                        break
+                    } catch (e: Exception) {
+                        if (current == null) failure = e.message ?: "unknown problem" else stepNote = " The next step failed (${e.message}), so the earlier version was kept."
+                        break
+                    } finally {
+                        VoiceRecorder.wipe(out)
+                    }
+                }
+            } finally {
+                Progressive.active = false
+                Progressive.stopRequested = false
             }
-            if (failure == null) {
-                onProgress("Encrypting...")
-                val bgName = name.removeSuffix(".mp4") + " (background).mp4"
-                FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
-                VoiceRecorder.wipe(out)
+            if (current != null) {
                 if (keepOriginal) FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
-                if (keepOriginal) "Saved the video log with the new background, and the original ($report)" else "Saved the video log with the new background only ($report)"
+                val stopped = if (steps.size > 1 && doneLevel < target && stepNote.isEmpty()) " Stopped at ${VideoBackground.QUALITY_NAMES[doneLevel]} quality." else ""
+                val base = if (keepOriginal) "Saved the video log with the new background, and the original" else "Saved the video log with the new background only"
+                "$base ($report).$stopped$stepNote"
             } else {
-                VoiceRecorder.wipe(out)
                 FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
-                "The background could not be replaced ($failure), so the original video log was saved instead"
+                "The background could not be replaced (${failure ?: "stopped"}), so the original video log was saved instead"
             }
         }
     }

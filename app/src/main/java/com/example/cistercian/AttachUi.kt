@@ -193,6 +193,7 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotEmpty()) Text(status)
+if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested = true }) { Text("Keep this version, skip further improvement") }
     }
 
     val cam = camera

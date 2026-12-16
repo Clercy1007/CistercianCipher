@@ -68,6 +68,7 @@ fun JournalPassField(value: String, onChange: (String) -> Unit, label: String) {
 @Composable
 fun CoverPage(onUnlocked: () -> Unit) {
     val ctx = LocalContext.current
+    val activity = ctx as androidx.fragment.app.FragmentActivity
     val scope = rememberCoroutineScope()
     var needSetup by remember { mutableStateOf(!AppLock.isSet(ctx)) }
     var dialog by remember { mutableStateOf(false) }
@@ -90,6 +91,23 @@ fun CoverPage(onUnlocked: () -> Unit) {
         pass = ""
         pass2 = ""
         error = ""
+    }
+
+    fun openCover() {
+        if (!needSetup && Bio.isStored(ctx, Bio.Slot.COVER) && Bio.available(ctx)) {
+            Bio.load(activity, Bio.Slot.COVER, "Open the journal", "Use passphrase") { key, err ->
+                if (key != null) {
+                    Labels.unlockWithKey(ctx, key)
+                    fails = 0
+                    onUnlocked()
+                } else {
+                    if (err != null && !Bio.isStored(ctx, Bio.Slot.COVER)) error = err
+                    dialog = true
+                }
+            }
+        } else {
+            dialog = true
+        }
     }
 
     val coverId = drawableId(ctx, "journal_cover")
@@ -120,10 +138,10 @@ fun CoverPage(onUnlocked: () -> Unit) {
                                 scaleY = scale
                                 alpha = if (pressed) 0.8f else 1f
                             }
-                            .clickable(interactionSource = source, indication = null) { dialog = true }
+                            .clickable(interactionSource = source, indication = null) { openCover() }
                     )
                 } else {
-                    TextButton(onClick = { dialog = true }) { Text("Open", color = GOLD) }
+                    TextButton(onClick = { openCover() }) { Text("Open", color = GOLD) }
                 }
             }
         }

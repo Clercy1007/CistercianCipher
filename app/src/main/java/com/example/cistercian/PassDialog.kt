@@ -104,6 +104,19 @@ fun PassphraseDialog(
                         Text(if (cardLoaded) "A key card is loaded." else "No key card loaded yet.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { picker.launch("image/*") }) { Text("Load card") }
+                            if (Bio.isStored(ctx, Bio.Slot.CARD) && Bio.available(ctx)) {
+                                Button(onClick = {
+                                    Bio.load(ctx as androidx.fragment.app.FragmentActivity, Bio.Slot.CARD, "Unlock the key card", "Cancel") { key, err ->
+                                        if (key != null) {
+                                            Session.card = key
+                                            cardTick++
+                                            msg = "Key card loaded with fingerprint or face."
+                                        } else {
+                                            msg = err ?: "Could not unlock the key card"
+                                        }
+                                    }
+                                }) { Text("Fingerprint / face") }
+                            }
                             Button(onClick = onOpenTools) { Text("Open Tools") }
                         }
                     }

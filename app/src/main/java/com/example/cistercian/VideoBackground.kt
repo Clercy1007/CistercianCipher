@@ -22,6 +22,15 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
+/** Thrown inside [VideoBackground.process] when the user chose to skip further improvement. */
+class StopRequested : Exception("stopped")
+
+/** Shared state for progressive quality steps: whether steps are running, and a request to skip the rest. */
+object Progressive {
+    @Volatile var stopRequested = false
+    var active by androidx.compose.runtime.mutableStateOf(false)
+}
+
 /** The background chosen for a video log: type 1 color, 2 blur, 3 picture. */
 class BgSpec(val type: Int, val color: Int, val picture: String, val fit: Int = 0)
 
@@ -490,7 +499,7 @@ object VideoBackground {
      */
     fun process(
         ctx: Context, input: File, output: File, bg: BgSpec, track: MaskTrack?,
-        quality: Int = Settings.bgQuality, onProgress: (Int) -> Unit
+        quality: Int = Settings.bgQuality, shouldStop: () -> Boolean = { false }, onProgress: (Int) -> Unit
     ): String {
         val t0 = android.os.SystemClock.elapsedRealtime()
         val level = quality.coerceIn(0, 3)
@@ -591,6 +600,7 @@ object VideoBackground {
             }
 
             while (!encEos) {
+                if (shouldStop()) throw StopRequested()
                 if (!inputDone) {
                     val ii = dec.dequeueInputBuffer(TIMEOUT)
                     if (ii >= 0) {
