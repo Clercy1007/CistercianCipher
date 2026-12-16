@@ -35,6 +35,12 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "The calendar folds away by itself when you pick a day, add an entry or open one, giving the entry frame the whole screen; tap Show calendar to bring it back. Each part of the screen is a frame, and only the frames scroll, never the page. Tools, Lock and Exit are " +
         "in the bar above the calendar.",
 
+    "Auto-lock" to
+        "Tools, then General, sets how long the journal stays open after you leave the app: immediately, or after 30 seconds, " +
+        "1 minute, 5 minutes or 15 minutes. Choosing a file or picture, or sharing, never locks it for at least 5 minutes, so " +
+        "you can finish what you were doing without entering the passphrase again. The Lock button locks at once, and the " +
+        "recent-apps preview of the journal is always blank.",
+
     "Appearance" to
         "Tools, then General, lets you choose Light, Dark or Follow the system. The change applies at once. Buttons are " +
         "raised and sink when pressed, and the frames are embossed, so you can tell at a glance what can be pressed.\n\n" +
@@ -104,7 +110,7 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "a color, a blurred copy of the room, or a picture. For a picture, Fill crops it to cover the frame, Whole shows all of it, " +
         "Width and Height match that side, and Stretch distorts it to fit; empty areas use the background color. The preview is a guide. When you save, the app replaces the background " +
         "in the recorded video, frame by frame, with a progress message, and saves the new version encrypted. Tools, then Video, " +
-        "chooses whether the original recording is kept too. On a saved video log, the Background button makes a new copy " +
+        "chooses whether the original recording is kept too, and the quality of the background replacement: higher quality gives sharper edges and clearer video but larger files and more time. On a saved video log, the Background button makes a new copy " +
         "with a different background. Replacing the background can take several minutes, so keep the app open and unlocked. " +
         "The camera and microphone permissions are asked the first time. On the Import Cipher Images panel, " +
         "Take a photo of a cipher chunk captures a printed page directly.",

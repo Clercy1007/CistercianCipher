@@ -120,9 +120,10 @@ object Attachments {
             }
             val out = File(ctx.cacheDir, "memo_bg_" + System.nanoTime() + ".mp4")
             var failure: String? = null
+            var report = ""
             try {
                 onProgress("Replacing the background: 0%")
-                VideoBackground.process(ctx, file, out, cap.bg, cap.track) { pct -> onProgress("Replacing the background: $pct%") }
+                report = VideoBackground.process(ctx, file, out, cap.bg, cap.track) { pct -> onProgress("Replacing the background: $pct%") }
             } catch (e: Exception) {
                 failure = e.message ?: "unknown problem"
             }
@@ -132,7 +133,7 @@ object Attachments {
                 FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
                 VoiceRecorder.wipe(out)
                 if (keepOriginal) FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
-                if (keepOriginal) "Saved the video log with the new background, and the original" else "Saved the video log with the new background only"
+                if (keepOriginal) "Saved the video log with the new background, and the original ($report)" else "Saved the video log with the new background only ($report)"
             } else {
                 VoiceRecorder.wipe(out)
                 FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
@@ -152,11 +153,11 @@ object Attachments {
                 val o = Vault.open(ctx.contentResolver.openInputStream(item.file.uri)!!, pass, card)
                 plain.outputStream().use { w -> o.stream.use { it.copyTo(w) } }
                 onProgress("Replacing the background: 0%")
-                VideoBackground.process(ctx, plain, out, bg, null) { pct -> onProgress("Replacing the background: $pct%") }
+                val report = VideoBackground.process(ctx, plain, out, bg, null) { pct -> onProgress("Replacing the background: $pct%") }
                 onProgress("Encrypting...")
                 val bgName = o.name.removeSuffix(".mp4").removeSuffix(" (background)") + " (background).mp4"
                 FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
-                "Saved $bgName"
+                "Saved $bgName ($report)"
             } finally {
                 VoiceRecorder.wipe(plain)
                 VoiceRecorder.wipe(out)

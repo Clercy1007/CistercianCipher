@@ -350,7 +350,151 @@ object VideoBackground {
     }
 
     /** Writes [output] as [input] with its background replaced. Reports 0 to 100 through [onProgress]. */
-    fun process(ctx: Context, input: File, output: File, bg: BgSpec, track: MaskTrack?, onProgress: (Int) -> Unit) {
+    val QUALITY_NAMES = listOf("Fast", "Good", "High", "Maximum")
+    private val QUALITY_MBPS = intArrayOf(3, 5, 8, 10)
+
+    /**
+     * Sharpens a person mask so it follows the real edges in the picture (a fast guided filter): the filter is worked out
+     * on a [s] times smaller copy and applied to the full-size luma. Then the edge is tightened a little, which also pulls
+     * the mask in from the old background's halo. Mask values are 255 for background.
+     */
+    private class Refiner(val w: Int, val h: Int, val s: Int) {
+        val sw = w / s
+        val sh = h / s
+        private val n = sw * sh
+        private val gi = FloatArray(n)
+        private val gp = FloatArray(n)
+        private val mI = FloatArray(n)
+        private val mP = FloatArray(n)
+        private val cII = FloatArray(n)
+        private val cIP = FloatArray(n)
+        private val pr = FloatArray(n)
+        private val aa = FloatArray(n)
+        private val bb = FloatArray(n)
+        private val mA = FloatArray(n)
+        private val mB = FloatArray(n)
+        private val tmp = FloatArray(n)
+
+        private fun box(src: FloatArray, dst: FloatArray, r: Int) {
+            for (y in 0 until sh) {
+                val row = y * sw
+                var lo = 0
+                var hi = minOf(r, sw - 1)
+                var sum = 0f
+                for (i in lo..hi) sum += src[row + i]
+                for (x in 0 until sw) {
+                    val nl = maxOf(0, x - r)
+                    val nh = minOf(sw - 1, x + r)
+                    while (hi < nh) { hi++; sum += src[row + hi] }
+                    while (lo < nl) { sum -= src[row + lo]; lo++ }
+                    tmp[row + x] = sum / (nh - nl + 1)
+                }
+            }
+            for (x in 0 until sw) {
+                var lo = 0
+                var hi = minOf(r, sh - 1)
+                var sum = 0f
+                for (i in lo..hi) sum += tmp[i * sw + x]
+                for (y in 0 until sh) {
+                    val nl = maxOf(0, y - r)
+                    val nh = minOf(sh - 1, y + r)
+                    while (hi < nh) { hi++; sum += tmp[hi * sw + x] }
+                    while (lo < nl) { sum -= tmp[lo * sw + x]; lo++ }
+                    dst[y * sw + x] = sum / (nh - nl + 1)
+                }
+            }
+        }
+
+        fun refine(luma: ByteArray, alpha: ByteArray, r: Int, k: Float): ByteArray {
+            val inv = 1f / (255f * s * s)
+            for (y in 0 until sh) for (x in 0 until sw) {
+                var sl = 0
+                var sa = 0
+                for (dy in 0 until s) for (dx in 0 until s) {
+                    val idx = (y * s + dy) * w + (x * s + dx)
+                    sl += luma[idx].toInt() and 255
+                    sa += alpha[idx].toInt() and 255
+                }
+                gi[y * sw + x] = sl * inv
+                gp[y * sw + x] = sa * inv
+            }
+            box(gi, mI, r)
+            box(gp, mP, r)
+            for (i in 0 until n) pr[i] = gi[i] * gi[i]
+            box(pr, cII, r)
+            for (i in 0 until n) pr[i] = gi[i] * gp[i]
+            box(pr, cIP, r)
+            val eps = 0.005f
+            for (i in 0 until n) {
+                val varI = cII[i] - mI[i] * mI[i]
+                val cov = cIP[i] - mI[i] * mP[i]
+                val a = cov / (varI + eps)
+                aa[i] = a
+                bb[i] = mP[i] - a * mI[i]
+            }
+            box(aa, mA, r)
+            box(bb, mB, r)
+            val out = ByteArray(w * h)
+            for (y in 0 until h) {
+                val fy = ((y + 0.5f) / s - 0.5f).coerceIn(0f, (sh - 1).toFloat())
+                val y0 = fy.toInt()
+                val y1 = minOf(y0 + 1, sh - 1)
+                val wy = fy - y0
+                for (x in 0 until w) {
+                    val fx = ((x + 0.5f) / s - 0.5f).coerceIn(0f, (sw - 1).toFloat())
+                    val x0 = fx.toInt()
+                    val x1 = minOf(x0 + 1, sw - 1)
+                    val wx = fx - x0
+                    val i00 = y0 * sw + x0
+                    val i01 = y0 * sw + x1
+                    val i10 = y1 * sw + x0
+                    val i11 = y1 * sw + x1
+                    val a = (mA[i00] * (1f - wx) + mA[i01] * wx) * (1f - wy) + (mA[i10] * (1f - wx) + mA[i11] * wx) * wy
+                    val b = (mB[i00] * (1f - wx) + mB[i01] * wx) * (1f - wy) + (mB[i10] * (1f - wx) + mB[i11] * wx) * wy
+                    val q = a * ((luma[y * w + x].toInt() and 255) / 255f) + b
+                    val t = ((q + 0.06f - 0.5f) * k + 0.5f).coerceIn(0f, 1f)
+                    out[y * w + x] = (t * 255f).toInt().toByte()
+                }
+            }
+            return out
+        }
+    }
+
+    private fun makeEncoder(w: Int, h: Int, fps: Int, bitrate: Int): MediaCodec {
+        fun fmt(extra: Boolean): MediaFormat {
+            val f = MediaFormat.createVideoFormat("video/avc", w, h)
+            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            if (extra) {
+                f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
+            }
+            return f
+        }
+        var e = MediaCodec.createEncoderByType("video/avc")
+        try {
+            e.configure(fmt(true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (ex: Exception) {
+            runCatching { e.release() }
+            e = MediaCodec.createEncoderByType("video/avc")
+            e.configure(fmt(false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
+        return e
+    }
+
+    /**
+     * Writes [output] as [input] with its background replaced. Reports 0 to 100 through [onProgress]. [quality] is 0 to 3
+     * (see QUALITY_NAMES). Returns a one-line report of what was used and how long it took.
+     */
+    fun process(
+        ctx: Context, input: File, output: File, bg: BgSpec, track: MaskTrack?,
+        quality: Int = Settings.bgQuality, onProgress: (Int) -> Unit
+    ): String {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val level = quality.coerceIn(0, 3)
+        var report = ""
         val ex = MediaExtractor()
         ex.setDataSource(input.absolutePath)
         var vIdx = -1
@@ -373,8 +517,18 @@ object VideoBackground {
         var enc: MediaCodec? = null
         var muxer: MediaMuxer? = null
         try {
-            val offsetNs: Long? = if (track != null) calibrate(input, track, seg, durUs) else null
-            val useStored = track != null && offsetNs != null
+            val gapOk = track != null && track.frames.size >= 10 &&
+                (track.frames.last().tNs - track.frames.first().tNs) / (track.frames.size - 1) <= 110_000_000L
+            val offsetNs: Long? = if (track != null && gapOk && level < 3) calibrate(input, track, seg, durUs) else null
+            val useStored = offsetNs != null
+            val maskNote = when {
+                track == null -> "masks re-segmented (no live masks)"
+                level >= 3 -> "masks re-segmented (Maximum)"
+                !gapOk -> "masks re-segmented (live masks too sparse)"
+                offsetNs == null -> "masks re-segmented (alignment check inconclusive)"
+                else -> "live masks, offset ${offsetNs / 1_000_000} ms"
+            }
+            var refiner: Refiner? = null
 
             dec = MediaCodec.createDecoderByType(vf.getString(MediaFormat.KEY_MIME)!!)
             dec.configure(vf, null, null, 0)
@@ -468,14 +622,10 @@ object VideoBackground {
                                     val s = staticBackground(bg, fw, fh, rotation)
                                     staticY = s.first; staticU = s.second; staticV = s.third
                                 }
-                                val ef = MediaFormat.createVideoFormat("video/avc", fw, fh)
-                                ef.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-                                ef.setInteger(MediaFormat.KEY_BIT_RATE, 2_500_000)
-                                ef.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                                ef.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                                enc = MediaCodec.createEncoderByType("video/avc")
-                                enc.configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                                enc.start()
+                                if (level >= 1) refiner = Refiner(fw, fh, if (level == 1) 2 else 1)
+                                val e = makeEncoder(fw, fh, fps, QUALITY_MBPS[level] * 1_000_000)
+                                e.start()
+                                enc = e
                             }
                             readPlane(img.planes[0], fw, fh, y)
                             readPlane(img.planes[1], fw / 2, fh / 2, u)
@@ -496,7 +646,11 @@ object VideoBackground {
                             }
                             prevMask = mb
                             prevDims = mb.size
-                            val alpha = alphaFor(mb, md.w, md.h, fw, fh, rotation)
+                            val rough = alphaFor(mb, md.w, md.h, fw, fh, rotation)
+                            val rf = refiner
+                            val alpha = if (rf == null) rough else rf.refine(
+                                y, rough, if (level == 1) 4 else 6, if (level == 1) 1.5f else if (level == 2) 1.8f else 2.0f
+                            )
 
                             val by: ByteArray
                             val bu: ByteArray
@@ -554,6 +708,8 @@ object VideoBackground {
                 }
             }
             onProgress(100)
+            val secs = (android.os.SystemClock.elapsedRealtime() - t0) / 1000
+            report = "${QUALITY_NAMES[level]} quality, $maskNote, ${QUALITY_MBPS[level]} Mbps, $frames frames in $secs s"
         } finally {
             runCatching { dec?.stop() }
             runCatching { dec?.release() }
@@ -564,5 +720,6 @@ object VideoBackground {
             runCatching { ex.release() }
             runCatching { seg.close() }
         }
+        return report
     }
 }

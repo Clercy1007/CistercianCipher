@@ -30,6 +30,25 @@ object Settings {
     /** How a background picture fits the frame: 0 fill (crop), 1 whole picture, 2 fit width, 3 fit height, 4 stretch. */
     var bgFit by mutableIntStateOf(0)
         private set
+
+    /** Background replacement quality, 0 Fast to 3 Maximum. */
+    var bgQuality by mutableIntStateOf(1)
+        private set
+    fun setBgQuality(ctx: Context, v: Int) { bgQuality = v; p(ctx).edit().putInt("bg_quality", v).apply() }
+
+    val LOCK_OPTIONS = listOf(
+        "Immediately" to 0L,
+        "After 30 seconds" to 30_000L,
+        "After 1 minute" to 60_000L,
+        "After 5 minutes" to 300_000L,
+        "After 15 minutes" to 900_000L
+    )
+
+    /** How long the journal stays open after you leave the app. */
+    var lockOption by mutableIntStateOf(2)
+        private set
+    val lockDelayMs: Long get() = LOCK_OPTIONS[lockOption.coerceIn(0, LOCK_OPTIONS.lastIndex)].second
+    fun setLockOption(ctx: Context, v: Int) { lockOption = v; p(ctx).edit().putInt("lock_option", v).apply() }
     fun setBgFit(ctx: Context, v: Int) { bgFit = v; p(ctx).edit().putInt("bg_fit", v).apply() }
 
     /** Keep the unedited video log next to the background-replaced one. Off means only the replaced version is saved. */
@@ -46,6 +65,8 @@ object Settings {
         accentColor = q.getInt("accent_color", 0)
         bgType = q.getInt("bg_type", 0)
         bgFit = q.getInt("bg_fit", 0)
+        bgQuality = q.getInt("bg_quality", 1)
+        lockOption = q.getInt("lock_option", 2)
         bgColor = q.getInt("bg_color", 0xFF3E6B9E.toInt())
         bgPicture = q.getString("bg_picture", "") ?: ""
     }

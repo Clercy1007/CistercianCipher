@@ -245,6 +245,21 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                                 Text(name)
                             }
                         }
+                        SectionTitle("Auto-lock")
+                        for ((li, pair) in Settings.LOCK_OPTIONS.withIndex()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = Settings.lockOption == li,
+                                    onClick = { Settings.setLockOption(ctx, li) }
+                                )
+                                Text(pair.first)
+                            }
+                        }
+                        Text(
+                            "How long the journal stays open after you leave the app. Choosing a file or picture, sharing, and other " +
+                                "screens the app opens itself never lock it for at least 5 minutes, so you are not asked again in the middle " +
+                                "of a task. The Lock button always locks at once, and recent-app previews stay blank."
+                        )
                     }
                     1 -> {
                         Text("App Passphrase", fontWeight = FontWeight.Bold)
@@ -291,6 +306,26 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                     3 -> LabelsTab()
                     4 -> {
                         Text("Video Logs", fontWeight = FontWeight.Bold)
+                        SectionTitle("Background quality")
+                        val qDesc = listOf(
+                            "Fast: smallest files and quickest",
+                            "Good: sharper edges, clearer video (recommended)",
+                            "High: crisper edges still, larger files",
+                            "Maximum: re-checks every frame, largest files, slowest"
+                        )
+                        for ((qi, name) in VideoBackground.QUALITY_NAMES.withIndex()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = Settings.bgQuality == qi,
+                                    onClick = { Settings.setBgQuality(ctx, qi) }
+                                )
+                                Text(qDesc[qi])
+                            }
+                        }
+                        Text(
+                            "Higher quality uses a higher video bitrate (3, 5, 8 or 10 megabits per second, roughly 22 to 75 MB a minute) " +
+                                "and finer edge work. After each save a one-line report shows which masks were used and how long it took."
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = Settings.keepOriginal, onCheckedChange = { Settings.setKeepOriginal(ctx, it) })
                             Text("Keep the original recording too", Modifier.weight(1f))
