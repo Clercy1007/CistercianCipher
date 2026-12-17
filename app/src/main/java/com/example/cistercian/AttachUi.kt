@@ -9,6 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +46,7 @@ private sealed interface AttachAction {
     class AddFile(val uri: Uri, val name: String) : AttachAction
     class AddLocal(val file: File, val tag: String, val kind: Int, val name: String) : AttachAction
     class Reprocess(val item: AttachInfo, val bg: BgSpec) : AttachAction
+    class ShareDecoded(val item: AttachInfo) : AttachAction
 }
 
 private fun kb(size: Long) = if (size < 0) "" else " (" + maxOf(1L, size / 1024) + " KB)"
@@ -109,6 +113,7 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
     var deleteItem by remember { mutableStateOf<AttachInfo?>(null) }
     var camera by remember { mutableStateOf<CaptureKind?>(null) }
     var bgChoiceFor by remember { mutableStateOf<AttachInfo?>(null) }
+    var shareFor by remember { mutableStateOf<AttachInfo?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
@@ -147,18 +152,29 @@ fun AttachmentsSection(entry: EntryInfo, onOpenTools: () -> Unit, onChanged: () 
                 Vault.KIND_VIDEO -> if (item.bg) "Video log (background) " else "Video log "
                 else -> "File "
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label + item.number + kb(item.size), Modifier.weight(1f))
-                if (item.kind == Vault.KIND_FILE) {
-                    TextButton(enabled = !busy, onClick = { action = AttachAction.ViewImage(item) }) { Text("View") }
-                    TextButton(enabled = !busy, onClick = { action = AttachAction.Decrypt(item) }) { Text("Save") }
-                } else {
-                    TextButton(enabled = !busy, onClick = { action = AttachAction.Play(item) }) { Text("Play") }
-                    if (item.kind == Vault.KIND_VIDEO && !item.bg) {
-                        TextButton(enabled = !busy, onClick = { bgChoiceFor = item }) { Text("Background") }
+            val thumb = remember(entry.key, item.file.name, tick) {
+                Labels.thumb(entry.key, item.file.name ?: "")?.let { Thumbs.decode(it) }
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (thumb != null) {
+                        Image(thumb, contentDescription = "Video preview", modifier = Modifier.height(48.dp), contentScale = ContentScale.Fit)
                     }
+                    Text(label + item.number + kb(item.size), Modifier.weight(1f))
                 }
-                TextButton(enabled = !busy, onClick = { deleteItem = item }) { Text("Delete") }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (item.kind == Vault.KIND_FILE) {
+                        TextButton(enabled = !busy, onClick = { action = AttachAction.ViewImage(item) }) { Text("View") }
+                        TextButton(enabled = !busy, onClick = { action = AttachAction.Decrypt(item) }) { Text("Save") }
+                    } else {
+                        TextButton(enabled = !busy, onClick = { action = AttachAction.Play(item) }) { Text("Play") }
+                        if (item.kind == Vault.KIND_VIDEO && !item.bg) {
+                            TextButton(enabled = !busy, onClick = { bgChoiceFor = item }) { Text("Background") }
+                        }
+                    }
+                    TextButton(enabled = !busy, onClick = { shareFor = item }) { Text("Share") }
+                    TextButton(enabled = !busy, onClick = { deleteItem = item }) { Text("Delete") }
+                }
             }
         }
         val pv = voice
@@ -242,7 +258,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                     when (a) {
                         is AttachAction.Decrypt -> {
                             val r = withContext(Dispatchers.Default) {
-                                runCatching { Vault.open(ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card) }
+                                runCatching { Attachments.openLogged(ctx, a.item.file.name ?: "attachment", ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card) }
                             }
                             busy = false
                             val o = r.getOrNull()
@@ -257,7 +273,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                         is AttachAction.ViewImage -> {
                             val r = withContext(Dispatchers.Default) {
                                 runCatching {
-                                    val o = Vault.open(ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card)
+                                    val o = Attachments.openLogged(ctx, a.item.file.name ?: "attachment", ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card)
                                     if (!isImageName(o.name)) {
                                         o.stream.close()
                                         error("This file is not a picture. Use Save instead.")
@@ -277,7 +293,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                         is AttachAction.Play -> {
                             val r = withContext(Dispatchers.Default) {
                                 runCatching {
-                                    val o = Vault.open(ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card)
+                                    val o = Attachments.openLogged(ctx, a.item.file.name ?: "attachment", ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card)
                                     Pair(o.name, o.stream.use { it.readBytes() })
                                 }
                             }
@@ -285,7 +301,21 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                             val v = r.getOrNull()
                             if (v != null) {
                                 status = ""
-                                if (a.item.kind == Vault.KIND_VIDEO) video = v else voice = v
+                                if (a.item.kind == Vault.KIND_VIDEO) {
+                                    video = v
+                                    val nm = a.item.file.name ?: ""
+                                    if (Labels.thumb(entry.key, nm) == null) {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                val jpeg = Thumbs.fromBytes(v.second)
+                                                if (jpeg != null) runCatching { Labels.setThumb(ctx, entry.key, nm, jpeg) }
+                                            }
+                                            tick++
+                                        }
+                                    }
+                                } else {
+                                    voice = v
+                                }
                             } else {
                                 status = r.exceptionOrNull()?.message ?: "Could not decrypt"
                             }
@@ -298,7 +328,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                         }
                         is AttachAction.AddLocal -> {
                             val r = if (a.kind == Vault.KIND_VIDEO) {
-                                Attachments.addVideo(ctx, entry.folder, a.file, a.name, pass, card, Settings.keepOriginal) { msg -> status = msg }
+                                Attachments.addVideo(ctx, entry.folder, entry.key, a.file, a.name, pass, card, Settings.keepOriginal) { msg -> status = msg }
                             } else {
                                 Attachments.addLocal(ctx, entry.folder, a.file, a.tag, a.kind, a.name, pass, card)
                             }
@@ -311,8 +341,30 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                             }
                             if (r.isSuccess) { tick++; onChanged() }
                         }
+                        is AttachAction.ShareDecoded -> {
+                            val r = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val o = Attachments.openLogged(ctx, a.item.file.name ?: "attachment", ctx.contentResolver.openInputStream(a.item.file.uri)!!, pass, card)
+                                    val f = ShareUtil.newFile(ctx, o.name)
+                                    f.outputStream().use { out -> o.stream.use { it.copyTo(out) } }
+                                    Pair(o.name, f)
+                                }
+                            }
+                            busy = false
+                            val v = r.getOrNull()
+                            if (v != null) {
+                                status = "A decoded copy is shared from the app's cache and removed within an hour."
+                                try {
+                                    ShareUtil.shareFile(ctx, v.second, ShareUtil.mimeFor(v.first), "Share ${v.first}")
+                                } catch (e: Exception) {
+                                    status = e.message ?: "Could not open the share menu"
+                                }
+                            } else {
+                                status = r.exceptionOrNull()?.message ?: "Could not decrypt"
+                            }
+                        }
                         is AttachAction.Reprocess -> {
-                            val r = Attachments.reprocess(ctx, entry.folder, a.item, a.bg, pass, card) { msg -> status = msg }
+                            val r = Attachments.reprocess(ctx, entry.folder, entry.key, a.item, a.bg, pass, card) { msg -> status = msg }
                             busy = false
                             status = if (r.isSuccess) (r.getOrNull() ?: "Saved") else (r.exceptionOrNull()?.message ?: "Could not replace the background")
                             if (r.isSuccess) { tick++; onChanged() }
@@ -320,6 +372,30 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                     }
                 }
             }
+        )
+    }
+    val sf = shareFor
+    if (sf != null) {
+        AlertDialog(
+            onDismissRequest = { shareFor = null },
+            title = { Text("Share this attachment") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Encoded shares the encrypted file exactly as stored. It stays protected, and only someone with the passphrase (and key card, if used) can open it.")
+                    Text("Decoded asks for the passphrase and shares an unencrypted copy.")
+                    Button(onClick = {
+                        shareFor = null
+                        try {
+                            ShareUtil.shareUris(ctx, listOf(sf.file.uri), "application/octet-stream", "Share encrypted file")
+                        } catch (e: Exception) {
+                            status = "Could not open the share menu: ${e.message}"
+                        }
+                    }) { Text("Share encoded") }
+                    Button(onClick = { shareFor = null; action = AttachAction.ShareDecoded(sf) }) { Text("Share decoded") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { shareFor = null }) { Text("Cancel") } }
         )
     }
     val d = deleteItem
@@ -333,6 +409,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                     deleteItem = null
                     scope.launch {
                         val ok = Attachments.delete(d)
+                        if (ok) runCatching { Labels.removeThumb(ctx, entry.key, d.file.name ?: "") }
                         status = if (ok) "Deleted" else "Could not delete the file"
                         tick++
                         onChanged()

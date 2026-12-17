@@ -135,6 +135,7 @@ fun EntryViewer(
     var confirmDelete by remember(entry) { mutableStateOf(false) }
     var label by remember(entry) { mutableStateOf(Labels.get(entry.key)) }
     var editLabel by remember(entry) { mutableStateOf(false) }
+    var shareAll by remember(entry) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -196,12 +197,50 @@ fun EntryViewer(
                 }
             } else {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
+                    TextButton(onClick = { shareAll = true }) { Text("Share all images (${files.size})") }
                     ChunkImage(files[page - 1])
                 }
             }
         }
     }
 
+    if (shareAll) {
+        AlertDialog(
+            onDismissRequest = { shareAll = false },
+            title = { Text("Share all ${files.size} images") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Send every cipher image of this entry, either as separate pictures or packed into one ZIP file.")
+                    Button(onClick = {
+                        shareAll = false
+                        try {
+                            ShareUtil.shareUris(ctx, files.map { it.uri }, "image/png", "Share cipher images")
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(ctx, "Could not open the share menu: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text("Share each image") }
+                    Button(onClick = {
+                        shareAll = false
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { runCatching { ShareUtil.zipImages(ctx, files) } }
+                            val z = r.getOrNull()
+                            if (z == null) {
+                                android.widget.Toast.makeText(ctx, "Could not make the ZIP: ${r.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                            } else {
+                                try {
+                                    ShareUtil.shareFile(ctx, z, "application/zip", "Share cipher images ZIP")
+                                } catch (e: Exception) {
+                                    android.widget.Toast.makeText(ctx, e.message ?: "Could not share the ZIP", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }) { Text("Share as one ZIP") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { shareAll = false }) { Text("Cancel") } }
+        )
+    }
     if (editLabel) {
         LabelDialog(
             initialTitle = label?.title ?: "",
@@ -244,7 +283,7 @@ fun EntryViewer(
                     confirmDelete = false
                     scope.launch {
                         val ok = EntryOps.delete(entry)
-                        if (ok) { runCatching { Labels.remove(ctx, entry.key) }; onDeleted() } else status = "Could not delete the entry folder"
+                        if (ok) { runCatching { Labels.remove(ctx, entry.key); Labels.removeThumbs(ctx, entry.key) }; onDeleted() } else status = "Could not delete the entry folder"
                     }
                 }) { Text("Delete") }
             },

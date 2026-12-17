@@ -113,6 +113,12 @@ object EntryOps {
             }
             dir
         }
+    }.also { r ->
+        KeyCardLog.record(
+            ctx, card, "Encoded entry",
+            r.getOrNull()?.name ?: (if (fileUri != null) fileName else "text entry"),
+            r.isSuccess, r.exceptionOrNull()?.message ?: ""
+        )
     }
 
     suspend fun decode(ctx: Context, e: EntryInfo, pass: String, card: ByteArray?): Result<Decoded> =
@@ -130,5 +136,5 @@ object EntryOps {
                     Mode.PUZZLE -> Decoded.Text(Puzzle.decode(a.symbols, pass))
                 }
             }
-        }
+        }.also { r -> KeyCardLog.record(ctx, card, "Decoded entry", e.key, r.isSuccess, r.exceptionOrNull()?.message ?: "") }
 }

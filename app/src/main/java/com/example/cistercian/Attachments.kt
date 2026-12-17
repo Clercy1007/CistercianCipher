@@ -55,7 +55,7 @@ object Attachments {
         }
     }
 
-    private fun store(
+    private fun storeCore(
         ctx: Context,
         dir: DocumentFile,
         tag: String,
@@ -77,6 +77,40 @@ object Attachments {
             throw e
         }
         return f
+    }
+
+    private fun store(
+        ctx: Context, dir: DocumentFile, tag: String, kind: Int, name: String,
+        input: java.io.InputStream, pass: String, card: ByteArray?
+    ): DocumentFile {
+        return try {
+            storeCore(ctx, dir, tag, kind, name, input, pass, card).also {
+                KeyCardLog.record(ctx, card, "Encrypted attachment", name, true)
+            }
+        } catch (e: Exception) {
+            KeyCardLog.record(ctx, card, "Encrypted attachment", name, false, e.message ?: "")
+            throw e
+        }
+    }
+
+    /** Opens an encrypted attachment and, if a key card is involved, records whether it worked. */
+    fun openLogged(ctx: Context, fileName: String, input: java.io.InputStream, pass: String, card: ByteArray?): Vault.Opened {
+        return try {
+            Vault.open(input, pass, card).also { KeyCardLog.record(ctx, card, "Opened attachment", it.name, true) }
+        } catch (e: Exception) {
+            KeyCardLog.record(ctx, card, "Opened attachment", fileName, false, e.message ?: "")
+            throw e
+        }
+    }
+
+    private fun thumbOf(ctx: Context, entryKey: String, doc: DocumentFile, path: String) {
+        try {
+            val jpeg = Thumbs.fromFile(path)
+            val n = doc.name
+            if (jpeg != null && n != null) Labels.setThumb(ctx, entryKey, n, jpeg)
+        } catch (e: Exception) {
+            // a missing preview is not a problem
+        }
     }
 
     suspend fun addFromUri(ctx: Context, dir: DocumentFile, uri: Uri, pass: String, card: ByteArray?): Result<String> =
@@ -110,13 +144,14 @@ object Attachments {
      * is on, or if the replacement failed.
      */
     suspend fun addVideo(
-        ctx: Context, dir: DocumentFile, file: File, name: String, pass: String, card: ByteArray?,
+        ctx: Context, dir: DocumentFile, entryKey: String, file: File, name: String, pass: String, card: ByteArray?,
         keepOriginal: Boolean, onProgress: (String) -> Unit
     ): Result<String> = withContext(Dispatchers.Default) {
         runCatching {
             val cap = MaskStore.take(file.absolutePath)
             if (cap == null) {
-                FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                val doc0 = FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                thumbOf(ctx, entryKey, doc0, file.absolutePath)
                 return@runCatching "Saved $name"
             }
             val target = Settings.bgQuality.coerceIn(0, 3)
@@ -141,7 +176,8 @@ object Attachments {
                         }
                         onProgress("Encrypting...")
                         val doc = FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
-                        current?.delete()
+                        thumbOf(ctx, entryKey, doc, out.absolutePath)
+                        current?.let { old -> old.name?.let { n -> runCatching { Labels.removeThumb(ctx, entryKey, n) } }; old.delete() }
                         current = doc
                         doneLevel = lvl
                     } catch (e: StopRequested) {
@@ -158,12 +194,16 @@ object Attachments {
                 Progressive.stopRequested = false
             }
             if (current != null) {
-                if (keepOriginal) FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                if (keepOriginal) {
+                    val docO = FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                    thumbOf(ctx, entryKey, docO, file.absolutePath)
+                }
                 val stopped = if (steps.size > 1 && doneLevel < target && stepNote.isEmpty()) " Stopped at ${VideoBackground.QUALITY_NAMES[doneLevel]} quality." else ""
                 val base = if (keepOriginal) "Saved the video log with the new background, and the original" else "Saved the video log with the new background only"
                 "$base ($report).$stopped$stepNote"
             } else {
-                FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                val docF = FileInputStream(file).use { store(ctx, dir, "video", Vault.KIND_VIDEO, name, it, pass, card) }
+                thumbOf(ctx, entryKey, docF, file.absolutePath)
                 "The background could not be replaced (${failure ?: "stopped"}), so the original video log was saved instead"
             }
         }
@@ -171,19 +211,20 @@ object Attachments {
 
     /** Decrypts a saved video log, replaces its background, and saves the result as a new attachment. The original stays. */
     suspend fun reprocess(
-        ctx: Context, dir: DocumentFile, item: AttachInfo, bg: BgSpec, pass: String, card: ByteArray?, onProgress: (String) -> Unit
+        ctx: Context, dir: DocumentFile, entryKey: String, item: AttachInfo, bg: BgSpec, pass: String, card: ByteArray?, onProgress: (String) -> Unit
     ): Result<String> = withContext(Dispatchers.Default) {
         runCatching {
             val plain = File(ctx.cacheDir, "memo_re_" + System.nanoTime() + ".mp4")
             val out = File(ctx.cacheDir, "memo_bg_" + System.nanoTime() + ".mp4")
             try {
-                val o = Vault.open(ctx.contentResolver.openInputStream(item.file.uri)!!, pass, card)
+                val o = openLogged(ctx, item.file.name ?: "video", ctx.contentResolver.openInputStream(item.file.uri)!!, pass, card)
                 plain.outputStream().use { w -> o.stream.use { it.copyTo(w) } }
                 onProgress("Replacing the background: 0%")
                 val report = VideoBackground.process(ctx, plain, out, bg, null) { pct -> onProgress("Replacing the background: $pct%") }
                 onProgress("Encrypting...")
                 val bgName = o.name.removeSuffix(".mp4").removeSuffix(" (background)") + " (background).mp4"
-                FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
+                val docR = FileInputStream(out).use { store(ctx, dir, "videobg", Vault.KIND_VIDEO, bgName, it, pass, card) }
+                thumbOf(ctx, entryKey, docR, out.absolutePath)
                 "Saved $bgName ($report)"
             } finally {
                 VoiceRecorder.wipe(plain)
@@ -198,7 +239,7 @@ object Attachments {
     suspend fun delete(a: AttachInfo): Boolean = withContext(Dispatchers.IO) { a.file.delete() }
 
     /** Copies the encrypted attachments of [from] into another entry folder, renamed to match it. */
-    suspend fun copyAll(ctx: Context, from: EntryInfo, toDir: DocumentFile): Result<Unit> =
+    suspend fun copyAll(ctx: Context, from: EntryInfo, toDir: DocumentFile, toKey: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val newName = toDir.name ?: error("Cannot read the new entry folder")
@@ -213,6 +254,10 @@ object Attachments {
                         ?: error("Cannot create a file in the new entry")
                     ctx.contentResolver.openInputStream(a.file.uri)!!.use { i ->
                         ctx.contentResolver.openOutputStream(f.uri)!!.use { o -> i.copyTo(o) }
+                    }
+                    runCatching {
+                        val th = Labels.thumb(from.key, a.file.name ?: "")
+                        if (th != null) Labels.setThumb(ctx, toKey, f.name ?: "", th)
                     }
                 }
             }

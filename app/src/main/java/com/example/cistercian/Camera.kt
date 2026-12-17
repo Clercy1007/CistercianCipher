@@ -143,7 +143,7 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
             )
         }
     }
-    var front by remember { mutableStateOf(kind == CaptureKind.VIDEO) }
+    var front by remember { mutableStateOf(kind == CaptureKind.VIDEO && Settings.videoFront) }
     val previewView = remember {
         PreviewView(ctx).also {
             it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -506,6 +506,10 @@ fun CameraDialog(kind: CaptureKind, onDone: (File?) -> Unit) {
                             TextButton(onClick = { front = !front }) { Text("Flip camera") }
                         } else if (recording == null) {
                             Button(enabled = granted && videoCapture != null, onClick = { startVideo() }) { Text("Start recording") }
+                            TextButton(onClick = {
+                                front = !front
+                                Settings.setVideoFront(ctx, front)
+                            }) { Text(if (front) "Use back camera" else "Use front camera") }
                         } else {
                             Button(onClick = { recording?.stop() }) { Text("Stop and keep") }
                         }

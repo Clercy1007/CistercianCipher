@@ -246,7 +246,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                         status = "Encrypting attachment $n of $total..."
                         val tmp = f.temp
                         val ar = if (tmp != null && f.kind == Vault.KIND_VIDEO) {
-                            Attachments.addVideo(ctx, dir, tmp, f.name, pass, card, Settings.keepOriginal) { msg -> status = msg }
+                            Attachments.addVideo(ctx, dir, JournalStore.keyFor(date, dir.name ?: ""), tmp, f.name, pass, card, Settings.keepOriginal) { msg -> status = msg }
                         } else if (tmp != null) {
                             Attachments.addLocal(ctx, dir, tmp, "file", f.kind, f.name, pass, card)
                         } else {
@@ -267,10 +267,10 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                     files.clear()
                     var keepOld = false
                     if (replace != null && deleteOld) {
-                        val cr = Attachments.copyAll(ctx, replace, dir)
+                        val cr = Attachments.copyAll(ctx, replace, dir, JournalStore.keyFor(date, dir.name ?: ""))
                         if (cr.isSuccess) {
                             EntryOps.delete(replace)
-                            runCatching { Labels.remove(ctx, replace.key) }
+                            runCatching { Labels.remove(ctx, replace.key); Labels.removeThumbs(ctx, replace.key) }
                         } else {
                             keepOld = true
                             problems += "The original entry was kept because its attachments could not be copied.\n"

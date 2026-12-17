@@ -15,6 +15,11 @@ object Settings {
 
     val THEME_NAMES = listOf("Follow the system", "Light", "Dark", "White", "Black", "OLED black", "Midnight", "Sage")
 
+    /** Which camera the video log recorder starts with: true for the front (selfie) camera. */
+    var videoFront by mutableStateOf(true)
+        private set
+    fun setVideoFront(ctx: Context, v: Boolean) { videoFront = v; p(ctx).edit().putBoolean("video_front", v).apply() }
+
     /** The mode new entries start in; it is shown first in the row of mode buttons. */
     var defaultMode by mutableStateOf(Mode.VISIBLE)
         private set
@@ -81,6 +86,7 @@ object Settings {
         val q = p(ctx)
         themeMode = q.getInt("theme", 0)
         themeBg = q.getInt("theme_bg", 0)
+        videoFront = q.getBoolean("video_front", true)
         themeFont = q.getInt("theme_font", 0)
         defaultMode = runCatching { Mode.valueOf(q.getString("default_mode", "VISIBLE") ?: "VISIBLE") }.getOrDefault(Mode.VISIBLE)
         keepOriginal = q.getBoolean("keep_original", true)

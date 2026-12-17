@@ -58,6 +58,7 @@ class MainActivity : FragmentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         WordCodec.init(applicationContext)
         VoiceRecorder.cleanup(applicationContext)
+        ShareUtil.cleanup(applicationContext)
         Settings.initTheme(applicationContext)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT

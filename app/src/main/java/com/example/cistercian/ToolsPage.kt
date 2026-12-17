@@ -82,7 +82,9 @@ private fun ChangeAppPassDialog(onClose: (String?) -> Unit) {
                             val ok = withContext(Dispatchers.Default) {
                                 val changed = AppLock.change(ctx, old, new1)
                                 if (changed) {
+                                    val snap = KeyCardLog.read(ctx)
                                     Labels.rekey(ctx, old, new1)
+                                    KeyCardLog.write(ctx, snap)
                                     Bio.remove(ctx, Bio.Slot.COVER)
                                 }
                                 changed
@@ -168,6 +170,8 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
     var cardBmp by remember { mutableStateOf<Bitmap?>(null) }
     var cardStatus by remember { mutableStateOf("") }
     var bioTick by remember { mutableIntStateOf(0) }
+    var cardName by remember { mutableStateOf("") }
+    var cardLogOpen by remember { mutableStateOf(false) }
     var bioTestOpen by remember { mutableStateOf(false) }
     var bioStatus by remember { mutableStateOf("") }
     val bioOk = remember(bioTick) { Bio.available(ctx) }
@@ -177,6 +181,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         if (u != null && b != null) {
             cardStatus = try {
                 ctx.contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                Session.card?.let { k -> KeyCardLog.setName(ctx, k, cardName); KeyCardLog.record(ctx, k, "Saved key card image", "chosen place", true) }
                 "Key card saved. Keep it somewhere other than the journal folder."
             } catch (e: Exception) {
                 "Save failed: ${e.message}"
@@ -189,7 +194,12 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                 val r = withContext(Dispatchers.Default) {
                     runCatching { Cistercian.decodeCard(Cistercian.assemble(Scan.readChunksAuto(ctx, u)).symbols) }
                 }
-                r.onSuccess { Session.card = it; cardTick++; cardStatus = "Key card loaded into memory." }
+                r.onSuccess {
+                    Session.card = it
+                    cardTick++
+                    KeyCardLog.record(ctx, it, "Loaded key card", "from an image", true)
+                    cardStatus = "Key card loaded into memory" + (KeyCardLog.nameOf(ctx, it)?.let { n -> " (\"$n\")" } ?: "") + "."
+                }
                     .onFailure { cardStatus = it.message ?: "Could not read that key card" }
             }
         }
@@ -371,9 +381,16 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                     2 -> {
                         Text("Key Card", fontWeight = FontWeight.Bold)
                         Text("A second secret for Secure and Ultimate entries. It is kept in memory only, and forgotten when the journal locks.")
+                        androidx.compose.material3.OutlinedTextField(
+                            value = cardName, onValueChange = { cardName = it.take(40) },
+                            label = { Text("Key card name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("The name is used for the saved file and in the key card history. It is not written into the card itself.")
                         Button(onClick = {
                             val k = Cistercian.newCardKey()
                             Session.card = k
+                            KeyCardLog.setName(ctx, k, cardName)
+                            KeyCardLog.record(ctx, k, "Created key card", cardName.ifBlank { "unnamed" }, true)
                             cardBmp = Cistercian.renderCard(Cistercian.encodeCard(k))
                             cardTick++
                             cardStatus = "New key card created. Save it now: it cannot be shown again."
@@ -420,10 +437,43 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                             "Keep the saved key card image as your backup. The stored copy is erased if fingerprints or faces change, " +
                                 "or the phone is reset, and it never leaves this phone."
                         )
+                        Button(enabled = cardLoaded, onClick = {
+                            cardBmp = Session.card?.let { Cistercian.renderCard(Cistercian.encodeCard(it)) }
+                        }) { Text("Show loaded key card") }
+                        Button(enabled = cardLoaded, onClick = {
+                            scope.launch {
+                                val k = Session.card
+                                val r = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        requireNotNull(k) { "No key card is loaded" }
+                                        val dir = JournalStore.keyCardDir(ctx, true) ?: error("Choose the journal folder first (General tab)")
+                                        val bmp = Cistercian.renderCard(Cistercian.encodeCard(k))
+                                        val base = cardName.trim().ifBlank { "keycard" }.replace(Regex("[^A-Za-z0-9 _-]"), "_")
+                                        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date())
+                                        val fname = base + "_" + stamp + ".png"
+                                        val f = dir.createFile("image/png", fname) ?: error("Cannot create the file")
+                                        ctx.contentResolver.openOutputStream(f.uri)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                                        fname
+                                    }
+                                }
+                                val k2 = Session.card
+                                if (r.isSuccess && k2 != null) {
+                                    KeyCardLog.setName(ctx, k2, cardName)
+                                    KeyCardLog.record(ctx, k2, "Saved key card image", "KeyCards/" + r.getOrNull(), true)
+                                }
+                                cardStatus = if (r.isSuccess) "Saved as KeyCards/${r.getOrNull()} in the journal folder." else "Save failed: ${r.exceptionOrNull()?.message}"
+                            }
+                        }) { Text("Save loaded card to the KeyCards folder") }
+                        Text(
+                            "The KeyCards folder is inside your journal folder, next to the entries. Anyone who can open that folder gets the " +
+                                "cards and the entries together, so a card kept there adds no protection against them. It is mainly handy " +
+                                "for moving cards between your own devices."
+                        )
+                        Button(onClick = { cardLogOpen = true }) { Text("Key card history") }
                         val card = cardBmp
                         if (card != null) {
                             Image(card.asImageBitmap(), contentDescription = "Key card", modifier = Modifier.fillMaxWidth())
-                            Button(onClick = { cardSaver.launch("keycard_${System.currentTimeMillis()}.png") }) { Text("Save key card PNG") }
+                            Button(onClick = { cardSaver.launch(cardName.trim().ifBlank { "keycard" }.replace(Regex("[^A-Za-z0-9 _-]"), "_") + "_" + System.currentTimeMillis() + ".png") }) { Text("Save key card PNG") }
                         }
                         if (cardStatus.isNotEmpty()) Text(cardStatus)
                     }
@@ -562,6 +612,7 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
             onCancel = { pickFor = -1 }
         )
     }
+    if (cardLogOpen) KeyCardLogDialog { cardLogOpen = false }
     if (debugAsk) DebugEnableDialog { ok -> debugAsk = false; if (ok) DebugMode.enable() }
     if (bioTestOpen) BioTestDialog { bioTestOpen = false; bioTick++ }
     if (changeDialog) {

@@ -48,9 +48,28 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "stored copies are erased if fingerprints or faces are added or removed, or the phone is reset: keep the saved key card " +
         "image as your backup and the passphrase in mind.",
 
-    "Sharing a Cipher Image" to
-        "When you look at an entry's cipher images, press and hold an image. A box asks whether to share it; choose Share " +
-        "and Android's share menu opens so you can pick how to send it. Sharing the image does not share the passphrase.",
+    "Sharing" to
+        "Cipher images: open an entry's Cipher Images pages. Press and hold one image to share just that one, or use Share all " +
+        "images to send every image either as separate pictures or as one ZIP file.\n\n" +
+        "Attachments: each attachment has a Share button. Encoded shares the encrypted file exactly as stored; it stays " +
+        "protected. Decoded asks for the passphrase and shares an unencrypted copy, which waits in the app's cache and is deleted " +
+        "within an hour.\n\n" +
+        "Sharing a ZIP or a decoded copy needs a one-time addition to the app's manifest (a file provider named " +
+        "journalshare), plus the file res/xml/journal_share_paths.xml. Sharing single images and encoded attachments does not.",
+
+    "Video Previews and Cameras" to
+        "Each video log shows a small preview picture, next to it in the attachment list and in the day list. The pictures are " +
+        "kept inside the encrypted titles and notes file, not beside the entry, and are made when a video is saved; for an older " +
+        "video, pressing Play makes one. The recorder can use the front or back camera: use the button beside Start recording, " +
+        "and the app remembers your choice.",
+
+    "Key Card Names, Folder and History" to
+        "Tools, then Key Card: give a card a name before you create or save it. The name is used for the saved file name and in " +
+        "the history, but is not written into the card. Save loaded card to the KeyCards folder puts the image in a KeyCards " +
+        "folder inside your journal folder; note that this keeps the card beside the entries it protects. Key card history is an " +
+        "encrypted list of every time a card was created, saved, loaded or used to encode or open something, naming the card, " +
+        "the entry or file, and whether it worked. It can only be read while the journal is unlocked, and cards are shown by name " +
+        "and a short fingerprint, never by their secret.",
 
     "Settings Backup" to
         "Tools, then Advanced, can export every option to a settings file and import it again, on this or another phone. The " +

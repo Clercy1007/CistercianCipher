@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -192,15 +193,27 @@ fun JournalMain(onLock: () -> Unit) {
                             Text("No entries on this day.")
                         } else {
                             for (e in entries) {
-                                Column(
+                                Row(
                                     Modifier
                                         .fillMaxWidth()
                                         .clickable { openEntry = e; panel = "view"; expanded = false }
-                                        .padding(vertical = 10.dp)
+                                        .padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    val lb = Labels.get(e.key)
-                                    if (lb != null && lb.title.isNotBlank()) Text(lb.title, fontWeight = FontWeight.Bold)
-                                    Text(summary(e), style = MaterialTheme.typography.bodyLarge)
+                                    val thumb = remember(e.key, folderTick) { Labels.firstThumb(e.key)?.let { Thumbs.decode(it) } }
+                                    if (thumb != null) {
+                                        androidx.compose.foundation.Image(
+                                            thumb, contentDescription = "Video preview",
+                                            modifier = Modifier.height(56.dp),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        val lb = Labels.get(e.key)
+                                        if (lb != null && lb.title.isNotBlank()) Text(lb.title, fontWeight = FontWeight.Bold)
+                                        Text(summary(e), style = MaterialTheme.typography.bodyLarge)
+                                    }
                                 }
                             }
                         }

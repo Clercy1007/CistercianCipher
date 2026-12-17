@@ -25,7 +25,7 @@ object Labels {
     private val XMAGIC = "CJX1".toByteArray()
     private val rng = SecureRandom()
 
-    class Label(val title: String, val note: String)
+    class Label(val title: String, val note: String, val thumb: String = "")
 
     private var cache: MutableMap<String, Label> = HashMap()
 
@@ -60,7 +60,11 @@ object Labels {
 
     private fun toJson(map: Map<String, Label>): ByteArray {
         val o = JSONObject()
-        for ((k, v) in map) o.put(k, JSONObject().put("t", v.title).put("n", v.note))
+        for ((k, v) in map) {
+            val j = JSONObject().put("t", v.title).put("n", v.note)
+            if (v.thumb.isNotEmpty()) j.put("th", v.thumb)
+            o.put(k, j)
+        }
         return o.toString().toByteArray(Charsets.UTF_8)
     }
 
@@ -71,7 +75,7 @@ object Labels {
         while (it.hasNext()) {
             val k = it.next()
             val j = o.getJSONObject(k)
-            out[k] = Label(j.optString("t"), j.optString("n"))
+            out[k] = Label(j.optString("t"), j.optString("n"), j.optString("th"))
         }
         return out
     }
@@ -133,7 +137,47 @@ object Labels {
 
     @Synchronized fun dropCache() { cache = HashMap() }
     @Synchronized fun get(key: String): Label? = cache[key]
-    @Synchronized fun count(): Int = cache.size
+    @Synchronized fun count(): Int = cache.count { !it.key.startsWith(THUMB) }
+
+    private const val THUMB = "thumb:"
+    private fun thumbKey(entryKey: String, attach: String) = THUMB + entryKey + "/" + attach
+
+    /** The preview picture (JPEG) of one video log in an entry, if there is one. */
+    @Synchronized
+    fun thumb(entryKey: String, attach: String): ByteArray? =
+        cache[thumbKey(entryKey, attach)]?.thumb?.takeIf { it.isNotEmpty() }?.let { Base64.decode(it, Base64.NO_WRAP) }
+
+    /** Any one preview picture of an entry, for the day list. */
+    @Synchronized
+    fun firstThumb(entryKey: String): ByteArray? {
+        val prefix = THUMB + entryKey + "/"
+        val e = cache.entries.filter { it.key.startsWith(prefix) }.minByOrNull { it.key } ?: return null
+        return e.value.thumb.takeIf { it.isNotEmpty() }?.let { Base64.decode(it, Base64.NO_WRAP) }
+    }
+
+    @Synchronized
+    fun setThumb(ctx: Context, entryKey: String, attach: String, jpeg: ByteArray) {
+        if (Session.labelKey == null) return
+        cache[thumbKey(entryKey, attach)] = Label("", "", Base64.encodeToString(jpeg, Base64.NO_WRAP))
+        persist(ctx)
+    }
+
+    @Synchronized
+    fun removeThumb(ctx: Context, entryKey: String, attach: String) {
+        if (Session.labelKey == null) return
+        if (cache.remove(thumbKey(entryKey, attach)) != null) persist(ctx)
+    }
+
+    @Synchronized
+    fun removeThumbs(ctx: Context, entryKey: String) {
+        if (Session.labelKey == null) return
+        val prefix = THUMB + entryKey + "/"
+        val ks = cache.keys.filter { it.startsWith(prefix) }
+        if (ks.isNotEmpty()) {
+            ks.forEach { cache.remove(it) }
+            persist(ctx)
+        }
+    }
 
     @Synchronized
     fun set(ctx: Context, key: String, title: String, note: String) {

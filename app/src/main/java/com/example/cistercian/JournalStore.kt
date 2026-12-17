@@ -30,6 +30,17 @@ object JournalStore {
     const val ROOT = "CistercianJournal"
     private val ENTRY = Regex("entry_(\\d{6})_(secure|ultimate|visible|puzzle)")
 
+    /** 24-hour HHmmss from an entry folder name, as a 12-hour time with AM or PM. */
+    private fun time12(hhmmss: String): String =
+        LocalTime.of(hhmmss.substring(0, 2).toInt(), hhmmss.substring(2, 4).toInt())
+            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+
+    /** The folder inside the journal folder where key card images can be saved. */
+    fun keyCardDir(ctx: Context, create: Boolean): DocumentFile? {
+        val r = root(ctx, create) ?: return null
+        return child(r, "KeyCards", create)
+    }
+
     /** The path that ties a title and note to an entry. */
     fun keyFor(date: LocalDate, entryName: String): String =
         "%04d/%02d/%02d/%s".format(date.year, date.monthValue, date.dayOfMonth, entryName)
@@ -126,7 +137,7 @@ object JournalStore {
                     fn.endsWith(".enc") && fn.contains("_file") -> files++
                 }
             }
-            list.add(EntryInfo(e, hhmmss.substring(0, 2) + ":" + hhmmss.substring(2, 4), mode, chunks, files, voices, videos, keyFor(date, name)))
+            list.add(EntryInfo(e, time12(hhmmss), mode, chunks, files, voices, videos, keyFor(date, name)))
         }
         return list.sortedBy { it.time }
     }

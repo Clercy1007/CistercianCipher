@@ -54,7 +54,12 @@ fun PassphraseDialog(
                 val r = withContext(Dispatchers.Default) {
                     runCatching { Cistercian.decodeCard(Cistercian.assemble(Scan.readChunksAuto(ctx, u)).symbols) }
                 }
-                r.onSuccess { Session.card = it; cardTick++; msg = "Key card loaded." }
+                r.onSuccess {
+                    Session.card = it
+                    cardTick++
+                    KeyCardLog.record(ctx, it, "Loaded key card", "from an image", true)
+                    msg = "Key card loaded" + (KeyCardLog.nameOf(ctx, it)?.let { n -> " (\"$n\")" } ?: "") + "."
+                }
                     .onFailure { msg = it.message ?: "Could not read that key card" }
             }
         }
