@@ -12,6 +12,15 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:icon="@mipmap/journal_launcher"
         android:roundIcon="@mipmap/journal_launcher">
+        <provider
+        android:name=".JournalShareProvider"
+        android:authorities="${applicationId}.journalshare"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/journal_share_paths" />
+        </provider>
     
         <activity
             android:name=".MainActivity"
