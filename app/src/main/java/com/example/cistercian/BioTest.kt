@@ -42,17 +42,27 @@ fun BioTestDialog(onClose: () -> Unit) {
     val bm = remember { BiometricManager.from(ctx) }
     val strong = remember { bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) }
     val weak = remember { bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) }
-    fun add(s: String) { log = log + s }
-    var runId by remember { mutableStateOf(0) }
-    DisposableEffect(Unit) {
-        Bio.trace = { s -> add(s) }
-        onDispose { Bio.trace = null; Bio.remove(ctx, Bio.Slot.TEST) }
+    var lastEventAt by remember { mutableStateOf(0L) }
+    var gen by remember { mutableStateOf(0) }
+    val alive = remember { booleanArrayOf(true) }
+    fun add(s: String) {
+        log = log + s
+        lastEventAt = System.currentTimeMillis()
     }
-    LaunchedEffect(runId) {
-        if (runId > 0) {
-            kotlinx.coroutines.delay(60_000)
-            if (running) {
-                add("No result arrived after 60 seconds, so the test was stopped. The scan result was lost somewhere between the phone and the app.")
+    DisposableEffect(Unit) {
+        Bio.trace = { s -> if (alive[0]) add(s) }
+        onDispose {
+            alive[0] = false
+            Bio.trace = null
+            Bio.remove(ctx, Bio.Slot.TEST)
+        }
+    }
+    LaunchedEffect(running, gen) {
+        while (running) {
+            kotlinx.coroutines.delay(1000)
+            if (running && System.currentTimeMillis() - lastEventAt > 45_000) {
+                gen++
+                add("Nothing happened for 45 seconds, so the test was stopped. Any scan result that arrives later is ignored.")
                 Bio.remove(ctx, Bio.Slot.TEST)
                 running = false
             }
@@ -77,29 +87,37 @@ fun BioTestDialog(onClose: () -> Unit) {
                 } else {
                     Text("The round trip asks for two scans: one to store a random test secret, one to read it back. Nothing of yours is touched.")
                     Button(enabled = !running, onClick = {
+                        val g = gen + 1
+                        gen = g
                         running = true
-                        runId++
                         log = emptyList()
+                        lastEventAt = System.currentTimeMillis()
                         val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
                         val t0 = System.currentTimeMillis()
                         add("Step 1: scan to store the test secret.")
                         Bio.store(act, Bio.Slot.TEST, secret.copyOf(), "Biometric test: store") { err ->
-                            if (err != null) {
+                            if (!alive[0] || gen != g) {
+                                Bio.remove(ctx, Bio.Slot.TEST)
+                            } else if (err != null) {
                                 add("Store failed: $err")
                                 running = false
                             } else {
                                 add("Stored. Step 2: scan again to read it back.")
                                 Bio.load(act, Bio.Slot.TEST, "Biometric test: read", "Cancel") { key, e2 ->
-                                    if (key == null) {
-                                        add("Read failed: ${e2 ?: "unknown"}")
-                                    } else if (key.contentEquals(secret)) {
-                                        add("PASS: the secret came back identical (${System.currentTimeMillis() - t0} ms including your scans).")
-                                    } else {
-                                        add("FAIL: the secret came back different.")
+                                    if (alive[0] && gen == g) {
+                                        if (key == null) {
+                                            add("Read failed: ${e2 ?: "unknown"}")
+                                        } else if (key.contentEquals(secret)) {
+                                            add("PASS: the secret came back identical (${System.currentTimeMillis() - t0} ms including your scans).")
+                                        } else {
+                                            add("FAIL: the secret came back different.")
+                                        }
+                                        add("Test secret removed.")
+                                        running = false
                                     }
+                                    key?.fill(0)
+                                    secret.fill(0)
                                     Bio.remove(ctx, Bio.Slot.TEST)
-                                    add("Test secret removed.")
-                                    running = false
                                 }
                             }
                         }

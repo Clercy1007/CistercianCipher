@@ -44,9 +44,12 @@ object Bio {
 
     fun isStored(ctx: Context, slot: Slot): Boolean = prefs(ctx).contains(slot.pref)
 
+    private fun aliasOf(ctx: Context, slot: Slot): String = prefs(ctx).getString(slot.pref + "_alias", null) ?: slot.alias
+
     fun remove(ctx: Context, slot: Slot) {
         runCatching { keystore().deleteEntry(slot.alias) }
-        prefs(ctx).edit().remove(slot.pref).apply()
+        runCatching { keystore().deleteEntry(slot.alias + "_b") }
+        prefs(ctx).edit().remove(slot.pref).remove(slot.pref + "_alias").apply()
     }
 
     private fun createKey(alias: String): SecretKey {
@@ -67,22 +70,40 @@ object Bio {
         return kg.generateKey()
     }
 
+    /** Waits until the previous scan prompt has fully gone (a prompt opened too early loses its result), then runs [action]. */
+    private fun whenIdle(activity: FragmentActivity, since: Long, action: () -> Unit) {
+        val now = System.currentTimeMillis()
+        val showing = activity.supportFragmentManager.findFragmentByTag("androidx.biometric.BiometricFragment") != null
+        val tooSoon = now - lastEnd < 600
+        if ((showing || tooSoon) && now - since < 4000) {
+            Handler(Looper.getMainLooper()).postDelayed({ whenIdle(activity, since, action) }, 100)
+        } else {
+            action()
+        }
+    }
+
+    /** Shows one scan prompt. Exactly one of [ok] and [fail] is called, once. */
     private fun prompt(
         activity: FragmentActivity, title: String, subtitle: String, negative: String, cipher: Cipher,
         ok: (Cipher) -> Unit, fail: (String) -> Unit
     ) {
+        var delivered = false
+        fun deliver(block: () -> Unit) {
+            if (delivered) return
+            delivered = true
+            lastEnd = System.currentTimeMillis()
+            block()
+        }
         val cb = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                lastEnd = System.currentTimeMillis()
                 trace?.invoke("Scan accepted")
                 val c = result.cryptoObject?.cipher
-                if (c == null) fail("The scan did not unlock the key") else ok(c)
+                deliver { if (c == null) fail("The scan did not unlock the key") else ok(c) }
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                lastEnd = System.currentTimeMillis()
                 trace?.invoke("Scan ended with code $errorCode: $errString")
-                fail(errString.toString())
+                deliver { fail(errString.toString()) }
             }
         }
         val info = BiometricPrompt.PromptInfo.Builder()
@@ -91,69 +112,84 @@ object Bio {
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButtonText(negative)
             .build()
-        // A prompt opened while the previous one is still closing loses its result, so wait for the old one to finish.
-        val wait = (700L - (System.currentTimeMillis() - lastEnd)).coerceIn(0L, 700L)
-        Handler(Looper.getMainLooper()).postDelayed({
+        whenIdle(activity, System.currentTimeMillis()) {
             try {
                 trace?.invoke("Showing scan prompt")
                 BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), cb)
                     .authenticate(info, BiometricPrompt.CryptoObject(cipher))
             } catch (e: Exception) {
-                fail(e.message ?: "Could not show the scan prompt")
+                deliver { fail(e.message ?: "Could not show the scan prompt") }
             }
-        }, wait)
+        }
     }
 
-    /** Scans, then keeps [secret] behind the scan. Calls [done] with null on success, or a message. */
+    /**
+     * Scans, then keeps [secret] behind the scan. Calls [done] once, with null on success or a message. A secret that was
+     * already stored stays usable until the new one is safely saved.
+     */
     fun store(activity: FragmentActivity, slot: Slot, secret: ByteArray, title: String, done: (String?) -> Unit) {
+        val oldAlias = aliasOf(activity, slot)
+        val newAlias = if (oldAlias.endsWith("_b")) slot.alias else slot.alias + "_b"
         try {
-            runCatching { keystore().deleteEntry(slot.alias) }
-            val key = createKey(slot.alias)
+            runCatching { keystore().deleteEntry(newAlias) }
+            val key = createKey(newAlias)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key)
             prompt(activity, title, "Confirm to keep it on this phone", "Cancel", cipher, { c ->
-                try {
-                    val ct = c.doFinal(secret)
-                    val blob = c.iv + ct
-                    prefs(activity).edit().putString(slot.pref, Base64.encodeToString(blob, Base64.NO_WRAP)).apply()
-                    done(null)
+                val problem: String? = try {
+                    val blob = c.iv + c.doFinal(secret)
+                    prefs(activity).edit()
+                        .putString(slot.pref, Base64.encodeToString(blob, Base64.NO_WRAP))
+                        .putString(slot.pref + "_alias", newAlias)
+                        .apply()
+                    if (oldAlias != newAlias) runCatching { keystore().deleteEntry(oldAlias) }
+                    null
                 } catch (e: Exception) {
-                    remove(activity, slot)
-                    done(e.message ?: "Could not store the key")
+                    runCatching { keystore().deleteEntry(newAlias) }
+                    e.message ?: "Could not store the key"
                 }
+                done(problem)
             }, { msg ->
-                remove(activity, slot)
+                runCatching { keystore().deleteEntry(newAlias) }
                 done(msg)
             })
         } catch (e: Exception) {
-            remove(activity, slot)
+            runCatching { keystore().deleteEntry(newAlias) }
             done(e.message ?: "Could not set up the key")
         }
     }
 
-    /** Scans, then returns the stored secret. [negative] is the label of the button that skips the scan. */
+    /**
+     * Scans, then returns the stored secret. Calls [done] once. The stored key is removed only when the phone says it is
+     * permanently unusable (fingerprints or faces changed, or the key is gone), never for a passing problem.
+     */
     fun load(
         activity: FragmentActivity, slot: Slot, title: String, negative: String,
         done: (secret: ByteArray?, error: String?) -> Unit
     ) {
         try {
             val blob = Base64.decode(prefs(activity).getString(slot.pref, null) ?: error("Nothing is stored"), Base64.NO_WRAP)
-            val key = keystore().getKey(slot.alias, null) as? SecretKey ?: error("The stored key is gone")
+            val key = keystore().getKey(aliasOf(activity, slot), null) as? SecretKey
+            if (key == null) {
+                remove(activity, slot)
+                done(null, "The stored key is gone, so it was removed. Use your passphrase or key card, then turn this on again.")
+                return
+            }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob.copyOfRange(0, 12)))
             prompt(activity, title, "Scan to continue", negative, cipher, { c ->
-                try {
-                    done(c.doFinal(blob, 12, blob.size - 12), null)
+                val secret: ByteArray? = try {
+                    c.doFinal(blob, 12, blob.size - 12)
                 } catch (e: Exception) {
-                    done(null, e.message ?: "Could not unlock the key")
+                    null
                 }
+                if (secret != null) done(secret, null) else done(null, "The scan worked but the stored key could not be read")
             }, { msg -> done(null, msg) })
         } catch (e: KeyPermanentlyInvalidatedException) {
             remove(activity, slot)
             done(null, "Your fingerprints or face changed, so the stored key was removed. Use your passphrase or key card, then turn this on again.")
         } catch (e: Exception) {
-            remove(activity, slot)
-            done(null, "The stored key could not be used and was removed (${e.message}). Use your passphrase or key card, then turn this on again.")
+            done(null, "Could not start the scan (${e.message}). Nothing was removed.")
         }
     }
 }
