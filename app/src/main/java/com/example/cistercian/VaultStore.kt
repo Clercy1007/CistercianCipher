@@ -157,6 +157,19 @@ object VaultStore {
         r
     }
 
+    /** Opens the current primary vault using a key released by Android Keystore. */
+    fun openWithBiometricKey(ctx: Context, key: ByteArray): Result<Unit> = runCatching {
+        check(lock.tryLock()) { "The vault is busy. Try again." }
+        try {
+            check(!VaultSession.unlocked) { "The vault is already open" }
+            val bytes = readFile(ctx, MAIN) ?: error("The primary vault file is missing")
+            val items = VaultJson.read(unseal(key, bytes))
+            VaultSession.open(key.copyOf(), bytes[4].toInt(), bytes.copyOfRange(5, 21), items)
+        } finally {
+            lock.unlock()
+        }
+    }
+
     /** Saves the open vault, keeping the previous version as a backup copy. */
     suspend fun save(ctx: Context): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -184,6 +197,7 @@ object VaultStore {
                 if (old != null) writeFile(ctx, BACK, old)
                 writeFile(ctx, MAIN, sealed)
                 // the backup copy still has the old protection until the next save replaces it
+                Bio.remove(ctx, Bio.Slot.VAULT)
                 VaultSession.key?.fill(0)
                 VaultSession.key = key
                 VaultSession.flags = flags
@@ -198,6 +212,7 @@ object VaultStore {
     /** Deletes the vault and its backup. This cannot be undone. */
     suspend fun erase(ctx: Context): Boolean = withContext(Dispatchers.IO) {
         VaultSession.lock()
+        Bio.remove(ctx, Bio.Slot.VAULT)
         val d = JournalStore.vaultDir(ctx, false) ?: return@withContext true
         d.findFile(MAIN)?.delete()
         d.findFile(BACK)?.delete()

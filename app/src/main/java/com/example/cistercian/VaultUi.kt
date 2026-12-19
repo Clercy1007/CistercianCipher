@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -183,6 +184,7 @@ private fun UnlockVaultForm(flags: Int, onOpenTools: () -> Unit, onOpened: (Stri
                 if (r.isSuccess) onOpened(r.getOrNull() ?: "") else error = r.exceptionOrNull()?.message ?: "Could not open the vault"
             }
         }) { Text(if (busy) "Opening..." else "Open vault") }
+        VaultBiometricControl(unlocked = false, onOpened = { onOpened("Vault opened with biometrics.") })
         TextButton(onClick = { confirmErase = true }) { Text("Forgot it? Erase the vault") }
     }
     if (confirmErase) {
@@ -475,7 +477,9 @@ fun VaultScreen(onBack: () -> Unit, onOpenTools: () -> Unit) {
             title = { Text("Change the vault's protection") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Choose the new passphrase and/or key card. Both saved copies of the vault are re-protected.")
+                    VaultBiometricControl(unlocked = true, onOpened = {})
+                    Text("Changing vault protection turns off biometric unlock. You can enable it again here.")
+                    Text("Choose the new passphrase and/or key card.")
                     ProtectionFields(st, onOpenTools = { protect = false; onOpenTools() })
                     if (error.isNotEmpty()) Text(error)
                 }

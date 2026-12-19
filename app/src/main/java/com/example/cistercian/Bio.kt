@@ -29,7 +29,8 @@ object Bio {
     enum class Slot(val alias: String, val pref: String) {
         COVER("journal_bio_cover", "bio_cover"),
         CARD("journal_bio_card", "bio_card"),
-        TEST("journal_bio_test", "bio_test")
+        TEST("journal_bio_test", "bio_test"),
+        VAULT("journal_bio_vault", "bio_vault")
     }
 
     /** Set by the self-test to see what the scan prompt reports. */
