@@ -79,11 +79,12 @@ object VaultStore {
         return if (b.size > 5 && b.copyOfRange(0, 4).contentEquals(MAGIC)) b[4].toInt() else 0
     }
 
-    private fun derive(pass: String?, card: ByteArray?, salt: ByteArray, flags: Int): ByteArray {
+    /** The key for a passphrase and/or key card. [context] keeps keys for different file kinds apart. */
+    fun derive(pass: String?, card: ByteArray?, salt: ByteArray, flags: Int, context: String = "CJV1-master"): ByteArray {
         val base = if (pass != null) SCrypt.generate(pass.toByteArray(Charsets.UTF_8), salt, 1 shl 16, 8, 1, 32) else ByteArray(32)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(base, "HmacSHA256"))
-        mac.update("CJV1-master".toByteArray())
+        mac.update(context.toByteArray())
         mac.update(byteArrayOf(flags.toByte()))
         if (card != null) mac.update(card)
         return mac.doFinal()

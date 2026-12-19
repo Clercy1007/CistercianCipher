@@ -57,7 +57,13 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "Each item has a title, and for a login a username, password and website address, plus notes, tags, any extra fields you " +
         "add, and a favorite flag. Search looks through all of them. Generate makes a random password with the length and kinds " +
         "of characters you choose. Copy puts a password on the clipboard marked as sensitive and clears it after 30 seconds. The " +
-        "vault stays open until the journal locks or you press Lock in the vault.",
+        "vault stays open until the journal locks or you press Lock in the vault.\n\n" +
+        "Import and Export are on the vault list. Export saves either an encrypted vault file (.cje), protected by a passphrase " +
+        "you choose then, optionally with the loaded key card, or a plain CSV for other password managers, which is not encrypted " +
+        "and needs a confirmation. Import reads an encrypted export or a CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, " +
+        "LastPass, KeePass or similar, recognised by the column headings. Items are added and nothing is removed; items already " +
+        "in the vault are skipped unless you untick that. After a CSV import, Delete the CSV file removes it if Android allows. " +
+        "Add my favorite passphrases copies your three favorites into the vault.",
 
     "Sharing" to
         "Cipher images: open an entry's Cipher Images pages. Press and hold one image to share just that one, or use Share all " +

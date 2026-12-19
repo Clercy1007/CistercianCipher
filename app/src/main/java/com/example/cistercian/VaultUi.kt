@@ -359,7 +359,7 @@ private fun ItemEditor(item: VaultItem?, onDone: () -> Unit) {
 }
 
 @Composable
-private fun VaultList(onOpen: (VaultItem) -> Unit, onAdd: () -> Unit) {
+private fun VaultList(onOpen: (VaultItem) -> Unit, onAdd: () -> Unit, onImport: () -> Unit, onExport: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
     val all = VaultSession.items.toList()
@@ -375,7 +375,13 @@ private fun VaultList(onOpen: (VaultItem) -> Unit, onAdd: () -> Unit) {
             )
             Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Text("Add") }
         }
-        Text("${all.size} item(s)" + if (q.isNotEmpty()) ", ${shown.size} match" else "", fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text("${all.size} item(s)" + if (q.isNotEmpty()) ", ${shown.size} match" else "", fontSize = 12.sp)
+            Row {
+                TextButton(onClick = onImport) { Text("Import") }
+                TextButton(onClick = onExport) { Text("Export") }
+            }
+        }
         if (shown.isEmpty()) Text(if (all.isEmpty()) "The vault is empty. Tap Add to store your first login or note." else "Nothing matches.")
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(shown, key = { v -> v.id }) { item ->
@@ -405,6 +411,7 @@ fun VaultScreen(onBack: () -> Unit, onOpenTools: () -> Unit) {
     var editing by remember { mutableStateOf<VaultItem?>(null) }
     var adding by remember { mutableStateOf(false) }
     var protect by remember { mutableStateOf(false) }
+    var sub by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     val unlocked = VaultSession.unlocked
 
@@ -426,7 +433,7 @@ fun VaultScreen(onBack: () -> Unit, onOpenTools: () -> Unit) {
             status = ""
         }
     }
-    if (editing != null || adding) BackHandler { editing = null; adding = false }
+    if (editing != null || adding || sub.isNotEmpty()) BackHandler { editing = null; adding = false; sub = "" }
 
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -451,9 +458,11 @@ fun VaultScreen(onBack: () -> Unit, onOpenTools: () -> Unit) {
                 }
                 phase == "create" -> CreateVaultForm(onOpenTools = onOpenTools, onCreated = { status = "Vault created." })
                 phase == "locked" -> UnlockVaultForm(flags, onOpenTools = onOpenTools, onOpened = { status = it })
+                sub == "export" -> VaultExportPanel(onClose = { sub = "" })
+                sub == "import" -> VaultImportPanel(onClose = { sub = "" }, onChanged = {})
                 adding -> ItemEditor(null) { adding = false }
                 editing != null -> ItemEditor(editing) { editing = null }
-                else -> VaultList(onOpen = { editing = it }, onAdd = { adding = true })
+                else -> VaultList(onOpen = { editing = it }, onAdd = { adding = true }, onImport = { sub = "import" }, onExport = { sub = "export" })
             }
         }
     }
