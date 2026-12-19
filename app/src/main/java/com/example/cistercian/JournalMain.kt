@@ -89,6 +89,11 @@ fun JournalMain(onLock: () -> Unit) {
         JournalHelpScreen(onClose = { screen = "tools" })
         return
     }
+    if (screen == "vault") {
+        BackHandler { screen = "main" }
+        VaultScreen(onBack = { screen = "main" }, onOpenTools = { screen = "tools" })
+        return
+    }
     if (screen == "tools") {
         BackHandler { screen = "main" }
         ToolsPage(
@@ -115,9 +120,10 @@ fun JournalMain(onLock: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Hide calendar ^" else "Show calendar v")
+                Text(if (expanded) "Calendar ^" else "Calendar v")
             }
             Row {
+                TextButton(onClick = { screen = "vault" }) { Text("Vault") }
                 TextButton(onClick = { screen = "tools" }) { Text("Tools") }
                 TextButton(onClick = onLock) { Text("Lock") }
                 TextButton(onClick = { Session.clear(); activity.finishAndRemoveTask() }) { Text("Exit") }

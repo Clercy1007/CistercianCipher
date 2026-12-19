@@ -48,6 +48,17 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "stored copies are erased if fingerprints or faces are added or removed, or the phone is reset: keep the saved key card " +
         "image as your backup and the passphrase in mind.",
 
+    "Password Vault" to
+        "The Vault button on the main page opens a password vault for logins and secure notes. It is one encrypted file in a " +
+        "hidden .vault folder inside your journal folder, next to KeyCards, with the previous saved version kept as a backup copy. " +
+        "It has its own passphrase, its own key card, or both, separate from the app passphrase: choose when you create it, " +
+        "and change it later with Protection. There is no recovery; if the passphrase or key card is lost the vault cannot be " +
+        "opened (Erase the vault starts a new one and deletes the old).\n\n" +
+        "Each item has a title, and for a login a username, password and website address, plus notes, tags, any extra fields you " +
+        "add, and a favorite flag. Search looks through all of them. Generate makes a random password with the length and kinds " +
+        "of characters you choose. Copy puts a password on the clipboard marked as sensitive and clears it after 30 seconds. The " +
+        "vault stays open until the journal locks or you press Lock in the vault.",
+
     "Sharing" to
         "Cipher images: open an entry's Cipher Images pages. Press and hold one image to share just that one, or use Share all " +
         "images to send every image either as separate pictures or as one ZIP file.\n\n" +

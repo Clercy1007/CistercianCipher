@@ -35,6 +35,14 @@ object JournalStore {
         LocalTime.of(hhmmss.substring(0, 2).toInt(), hhmmss.substring(2, 4).toInt())
             .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
 
+    /** The hidden folder (a leading dot, plus a .nomedia marker) beside KeyCards that holds the password vault. */
+    fun vaultDir(ctx: Context, create: Boolean): DocumentFile? {
+        val r = root(ctx, create) ?: return null
+        val d = child(r, ".vault", create) ?: return null
+        if (create && d.findFile(".nomedia") == null) runCatching { d.createFile("application/octet-stream", ".nomedia") }
+        return d
+    }
+
     /** The folder inside the journal folder where key card images can be saved. */
     fun keyCardDir(ctx: Context, create: Boolean): DocumentFile? {
         val r = root(ctx, create) ?: return null

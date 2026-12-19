@@ -14,5 +14,6 @@ object Session {
         labelKey = null
         Labels.dropCache()
         MaskStore.clear()
+        VaultSession.lock()
     }
 }
