@@ -47,6 +47,7 @@ private fun modeLabel(m: Mode) = m.label()
 
 private fun summary(e: EntryInfo): String {
     val sb = StringBuilder("${e.time}  |  ${modeLabel(e.mode)}  |  ${e.chunks} cipher chunk(s)")
+    if (e.deviceLocked) sb.append("  |  THIS PHONE ONLY")
     if (e.files > 0) sb.append("  |  ${e.files} file(s)")
     if (e.voices > 0) sb.append("  |  ${e.voices} voice memo(s)")
     if (e.videos > 0) sb.append("  |  ${e.videos} video log(s)")

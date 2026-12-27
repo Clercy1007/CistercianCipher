@@ -26,11 +26,16 @@ import javax.crypto.spec.GCMParameterSpec
  * the passphrase and the saved key card image still work.
  */
 object Bio {
-    enum class Slot(val alias: String, val pref: String) {
-        COVER("journal_bio_cover", "bio_cover"),
-        CARD("journal_bio_card", "bio_card"),
-        TEST("journal_bio_test", "bio_test"),
-        VAULT("journal_bio_vault", "bio_vault")
+    class Slot(val alias: String, val pref: String) {
+        companion object {
+            val COVER = Slot("journal_bio_cover", "bio_cover")
+            val CARD = Slot("journal_bio_card", "bio_card")
+            val TEST = Slot("journal_bio_test", "bio_test")
+            val VAULT = Slot("journal_bio_vault", "bio_vault")
+
+            /** A key profile's secrets, kept behind a scan. */
+            fun profile(id: String) = Slot("journal_bio_p_$id", "bio_p_$id")
+        }
     }
 
     /** Set by the self-test to see what the scan prompt reports. */
@@ -84,9 +89,9 @@ object Bio {
     }
 
     /** Shows one scan prompt. Exactly one of [ok] and [fail] is called, once. */
-    private fun prompt(
-        activity: FragmentActivity, title: String, subtitle: String, negative: String, cipher: Cipher,
-        ok: (Cipher) -> Unit, fail: (String) -> Unit
+    internal fun promptCrypto(
+        activity: FragmentActivity, title: String, subtitle: String, negative: String, crypto: BiometricPrompt.CryptoObject,
+        ok: (BiometricPrompt.CryptoObject) -> Unit, fail: (String) -> Unit
     ) {
         var delivered = false
         fun deliver(block: () -> Unit) {
@@ -98,8 +103,8 @@ object Bio {
         val cb = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 trace?.invoke("Scan accepted")
-                val c = result.cryptoObject?.cipher
-                deliver { if (c == null) fail("The scan did not unlock the key") else ok(c) }
+                val co = result.cryptoObject
+                deliver { if (co == null) fail("The scan did not unlock the key") else ok(co) }
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -117,12 +122,20 @@ object Bio {
             try {
                 trace?.invoke("Showing scan prompt")
                 BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), cb)
-                    .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+                    .authenticate(info, crypto)
             } catch (e: Exception) {
                 deliver { fail(e.message ?: "Could not show the scan prompt") }
             }
         }
     }
+
+    private fun prompt(
+        activity: FragmentActivity, title: String, subtitle: String, negative: String, cipher: Cipher,
+        ok: (Cipher) -> Unit, fail: (String) -> Unit
+    ) = promptCrypto(activity, title, subtitle, negative, BiometricPrompt.CryptoObject(cipher), { co ->
+        val c = co.cipher
+        if (c == null) fail("The scan did not unlock the key") else ok(c)
+    }, fail)
 
     /**
      * Scans, then keeps [secret] behind the scan. Calls [done] once, with null on success or a message. A secret that was

@@ -171,6 +171,8 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
     var cardStatus by remember { mutableStateOf("") }
     var bioTick by remember { mutableIntStateOf(0) }
     var cardName by remember { mutableStateOf("") }
+    var favStatus by remember { mutableStateOf("") }
+    var favImport by remember { mutableStateOf<List<PasswordFile.Item>?>(null) }
     var cardLogOpen by remember { mutableStateOf(false) }
     var bioTestOpen by remember { mutableStateOf(false) }
     var bioStatus by remember { mutableStateOf("") }
@@ -246,7 +248,45 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
         }
     }
 
-    val tabs = listOf("General", "Passphrases", "Key Card", "Titles", "Video", "Advanced")
+    val favSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u ->
+        val card = Session.card
+        if (u != null && card != null) {
+            scope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val items = Favorites.all(ctx).mapIndexedNotNull { i, s ->
+                            if (s == null) null else PasswordFile.Item(PasswordFile.TYPE_FAVORITE, i, s.label, s.pass)
+                        }
+                        require(items.isNotEmpty()) { "There are no favorite passphrases to export" }
+                        ctx.contentResolver.openOutputStream(u)!!.use { it.write(PasswordFile.seal(card, items)) }
+                        items.size
+                    }
+                }
+                KeyCardLog.record(ctx, card, "Exported favorite passphrases", "password archive file", r.isSuccess, r.exceptionOrNull()?.message ?: "")
+                favStatus = if (r.isSuccess) "Exported ${r.getOrNull()} favorite passphrase(s). The file needs this key card to open." else (r.exceptionOrNull()?.message ?: "Export failed")
+            }
+        }
+    }
+    val favPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        val card = Session.card
+        if (u != null && card != null) {
+            scope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val data = ctx.contentResolver.openInputStream(u)!!.use { it.readBytes() }
+                        PasswordFile.open(card, data).filter { it.type == PasswordFile.TYPE_FAVORITE }.sortedBy { it.slot }
+                    }
+                }
+                KeyCardLog.record(ctx, card, "Opened password archive file", "favorite passphrases", r.isSuccess, r.exceptionOrNull()?.message ?: "")
+                val items = r.getOrNull()
+                if (items == null) favStatus = r.exceptionOrNull()?.message ?: "Import failed"
+                else if (items.isEmpty()) favStatus = "That file has no favorite passphrases."
+                else favImport = items
+            }
+        }
+    }
+
+    val tabs = listOf("General", "Passphrases", "Key Card", "Keys", "Titles", "Video", "Advanced")
     var tab by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -377,6 +417,21 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                                 if (s != null) TextButton(onClick = { Favorites.clear(ctx, i); favTick++ }) { Text("Clear") }
                             }
                         }
+                        Text(
+                            "Export saves the favorites to a file encrypted with the key card in memory; import reads such a file back. " +
+                                "The passphrases are inside the file, so keep it and the key card apart."
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                if (Session.card == null) favStatus = "Load or create a key card first (Key Card tab)."
+                                else favSaver.launch("favorite_passphrases.cjp")
+                            }) { Text("Export favorites") }
+                            Button(onClick = {
+                                if (Session.card == null) favStatus = "Load the key card first (Key Card tab)."
+                                else favPicker.launch(arrayOf("*/*"))
+                            }) { Text("Import favorites") }
+                        }
+                        if (favStatus.isNotEmpty()) Text(favStatus)
                     }
                     2 -> {
                         Text("Key Card", fontWeight = FontWeight.Bold)
@@ -477,8 +532,9 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                         }
                         if (cardStatus.isNotEmpty()) Text(cardStatus)
                     }
-                    3 -> LabelsTab()
-                    4 -> {
+                    3 -> KeysTab()
+                    4 -> LabelsTab()
+                    5 -> {
                         Text("Video Logs", fontWeight = FontWeight.Bold)
                         SectionTitle("Background quality")
                         val qDesc = listOf(
@@ -610,6 +666,32 @@ fun ToolsPage(folderTick: Int, onFolderChosen: () -> Unit, onBack: () -> Unit, o
                 pickFor = -1
             },
             onCancel = { pickFor = -1 }
+        )
+    }
+    val fi = favImport
+    if (fi != null) {
+        AlertDialog(
+            onDismissRequest = { favImport = null },
+            title = { Text("Import favorite passphrases?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("These replace the favorite slots, in order:")
+                    for ((n, it) in fi.take(Favorites.SLOTS).withIndex()) Text("${n + 1}: ${it.label}")
+                    if (fi.size > Favorites.SLOTS) Text("Only the first ${Favorites.SLOTS} fit; the rest are ignored.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    var done = 0
+                    for ((n, it) in fi.take(Favorites.SLOTS).withIndex()) {
+                        runCatching { Favorites.set(ctx, n, it.label.take(12).ifBlank { "Favorite ${n + 1}" }, it.secret) }.onSuccess { done++ }
+                    }
+                    favTick++
+                    favStatus = "Imported $done favorite passphrase(s)."
+                    favImport = null
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = { favImport = null }) { Text("Cancel") } }
         )
     }
     if (cardLogOpen) KeyCardLogDialog { cardLogOpen = false }

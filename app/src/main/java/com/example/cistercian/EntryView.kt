@@ -169,6 +169,12 @@ fun EntryViewer(
                     val d = decoded
                     if (d == null) {
                         Text("This entry is encrypted. Decode it to read it.")
+                        if (entry.deviceLocked) {
+                            Text(
+                                "THIS PHONE ONLY: this entry is locked to the phone that made it. It needs its passphrase and a fingerprint or face scan, and cannot be opened anywhere else.",
+                                fontWeight = FontWeight.Bold, color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                            )
+                        }
                         Button(enabled = !busy, onClick = { ask = true }) { Text("Decode") }
                     } else {
                         when (d) {
@@ -258,14 +264,20 @@ fun EntryViewer(
             title = "Passphrase",
             encoding = false,
             mode = entry.mode,
+            deviceLocked = entry.deviceLocked,
             onOpenTools = { ask = false; onOpenTools() },
             onCancel = { ask = false },
             onDone = { pass, useCard ->
                 ask = false
                 busy = true
                 status = "Decoding..."
-                val card = if (useCard) Session.card else null
+                val baseCard = if (useCard) Session.card else null
                 scope.launch {
+                    val card = DeviceLock.effectiveCard(ctx as androidx.fragment.app.FragmentActivity, entry.deviceLocked, baseCard, false).getOrElse {
+                        busy = false
+                        status = it.message ?: "The device lock did not work"
+                        return@launch
+                    }
                     val r = EntryOps.decode(ctx, entry, pass, card)
                     busy = false
                     r.onSuccess { decoded = it; status = "" }.onFailure { status = it.message ?: "Error" }

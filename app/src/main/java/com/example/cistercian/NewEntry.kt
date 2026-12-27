@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Checkbox
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -47,6 +49,7 @@ fun NewEntryPanel(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val activity = ctx as androidx.fragment.app.FragmentActivity
     var mode by remember { mutableStateOf(initialMode) }
     var text by remember { mutableStateOf(initialText) }
     var sheet by remember { mutableStateOf(false) }
@@ -66,6 +69,8 @@ fun NewEntryPanel(
     val advShares = remember { Settings.advShares(ctx) }
     val strong = mode == Mode.SECURE || mode == Mode.ULTIMATE
     var shares by remember { mutableIntStateOf(1) }
+    var deviceLock by remember { mutableStateOf(replace?.deviceLocked ?: false) }
+    var confirmLock by remember { mutableStateOf(false) }
     var asFile by remember { mutableStateOf(false) }
     var contentUri by remember { mutableStateOf<Uri?>(null) }
     var contentName by remember { mutableStateOf("") }
@@ -109,6 +114,29 @@ fun NewEntryPanel(
             }
         }
         Text(mode.note(), fontSize = 12.sp)
+        if (strong && (Bio.available(ctx) || replace?.deviceLocked == true)) {
+            val forced = replace != null
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = deviceLock,
+                    enabled = !forced && !finished && !busy,
+                    onCheckedChange = { if (it) confirmLock = true else deviceLock = false }
+                )
+                Text(
+                    "Lock this entry to this phone (this phone only)", Modifier.weight(1f),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold
+                )
+            }
+            if (deviceLock) {
+                Text(
+                    "Only this phone can ever open this entry, using its passphrase and a fingerprint or face scan. If the phone is lost, " +
+                        "reset or replaced, or its screen lock is removed, the entry is gone for good, and copies of its images cannot be " +
+                        "opened anywhere else.",
+                    fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                )
+            }
+            if (forced) Text("An edited copy keeps the original's setting.", fontSize = 12.sp)
+        }
 
         if (strong && advShares) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,24 +238,46 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
             }
         }
     }
+    if (confirmLock) {
+        AlertDialog(
+            onDismissRequest = { confirmLock = false },
+            title = { Text("Lock to this phone?") },
+            text = {
+                Text(
+                    "A device-locked entry can only ever be opened on this phone, with its passphrase and a fingerprint or face scan. " +
+                        "If you lose, reset or replace the phone, or remove its screen lock, the entry and its attachments cannot be " +
+                        "recovered, even by you. Keep a copy elsewhere if you may need it."
+                )
+            },
+            confirmButton = { TextButton(onClick = { deviceLock = true; confirmLock = false }) { Text("Lock it to this phone") } },
+            dismissButton = { TextButton(onClick = { confirmLock = false }) { Text("Cancel") } }
+        )
+    }
     if (ask) {
         PassphraseDialog(
             title = "Passphrase for this entry",
             encoding = true,
             mode = mode,
             requireText = hasAttachments,
+            requirePass = deviceLock && strong,
             onOpenTools = { ask = false; onOpenTools() },
             onCancel = { ask = false },
             onDone = { pass, useCard ->
                 ask = false
                 busy = true
                 status = "Encoding..."
-                val card = if (useCard) Session.card else null
+                val baseCard = if (useCard) Session.card else null
                 scope.launch {
+                    val lockNow = deviceLock && strong
+                    val card = DeviceLock.effectiveCard(activity, lockNow, baseCard, true).getOrElse {
+                        busy = false
+                        status = it.message ?: "The device lock did not work"
+                        return@launch
+                    }
                     val r = EntryOps.save(
                         ctx, date, mode, text,
                         if (useFile) contentUri else null, contentName,
-                        pass, card, sheet, nShares
+                        pass, card, sheet, nShares, lockNow
                     )
                     val dir = r.getOrNull()
                     if (dir == null) {

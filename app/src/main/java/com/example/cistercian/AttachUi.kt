@@ -241,6 +241,7 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
             title = if (adding) "Passphrase for the attachment" else "Passphrase",
             encoding = adding,
             mode = Mode.SECURE,
+            deviceLocked = entry.deviceLocked,
             onOpenTools = { action = null; onOpenTools() },
             onCancel = {
                 if (a is AttachAction.AddLocal) {
@@ -253,8 +254,13 @@ if (busy && Progressive.active) TextButton(onClick = { Progressive.stopRequested
                 action = null
                 busy = true
                 status = if (adding) "Encrypting..." else "Decrypting..."
-                val card = if (useCard) Session.card else null
+                val baseCard = if (useCard) Session.card else null
                 scope.launch {
+                    val card = DeviceLock.effectiveCard(ctx as androidx.fragment.app.FragmentActivity, entry.deviceLocked, baseCard, false).getOrElse {
+                        busy = false
+                        status = it.message ?: "The device lock did not work"
+                        return@launch
+                    }
                     when (a) {
                         is AttachAction.Decrypt -> {
                             val r = withContext(Dispatchers.Default) {

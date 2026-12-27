@@ -71,7 +71,8 @@ object EntryOps {
         pass: String,
         card: ByteArray?,
         withSheet: Boolean,
-        sharesWanted: Int
+        sharesWanted: Int,
+        deviceLocked: Boolean = false
     ): Result<DocumentFile> = withContext(Dispatchers.Default) {
         runCatching {
             val shares = if (mode == Mode.SECURE || mode == Mode.ULTIMATE) sharesWanted.coerceIn(1, 6) else 1
@@ -91,7 +92,7 @@ object EntryOps {
                 }
             }
             val total = Cistercian.chunkCount(syms)
-            val dir = JournalStore.newEntryDir(ctx, date, LocalTime.now(), mode)
+            val dir = JournalStore.newEntryDir(ctx, date, LocalTime.now(), mode, deviceLocked)
                 ?: error("Cannot create the entry folder. Check the journal folder in Tools.")
             for (i in 0 until total) {
                 val bmp = Cistercian.renderChunk(syms, shares, i, total)

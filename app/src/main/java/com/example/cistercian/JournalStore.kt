@@ -16,7 +16,9 @@ class EntryInfo(
     val files: Int,
     val voices: Int,
     val videos: Int,
-    val key: String
+    val key: String,
+    /** Locked to the phone that made it: needs the passphrase and a scan on that phone. */
+    val deviceLocked: Boolean = false
 )
 
 /**
@@ -28,7 +30,7 @@ object JournalStore {
     private const val PREFS = "journal_prefs"
     private const val K_TREE = "tree_uri"
     const val ROOT = "CistercianJournal"
-    private val ENTRY = Regex("entry_(\\d{6})_(secure|ultimate|visible|puzzle)")
+    private val ENTRY = Regex("entry_(\\d{6})_(secure|ultimate|visible|puzzle)(_dev)?")
 
     /** 24-hour HHmmss from an entry folder name, as a 12-hour time with AM or PM. */
     private fun time12(hhmmss: String): String =
@@ -102,9 +104,9 @@ object JournalStore {
     }
 
     /** Creates the folder for a new entry (used by the entry screen in the next stage). */
-    fun newEntryDir(ctx: Context, date: LocalDate, time: LocalTime, mode: Mode): DocumentFile? {
+    fun newEntryDir(ctx: Context, date: LocalDate, time: LocalTime, mode: Mode, deviceLocked: Boolean = false): DocumentFile? {
         val day = dayDir(ctx, date, true) ?: return null
-        val name = "entry_%02d%02d%02d_%s".format(time.hour, time.minute, time.second, mode.name.lowercase())
+        val name = "entry_%02d%02d%02d_%s".format(time.hour, time.minute, time.second, mode.name.lowercase()) + (if (deviceLocked) "_dev" else "")
         return day.createDirectory(name)
     }
 
@@ -145,7 +147,7 @@ object JournalStore {
                     fn.endsWith(".enc") && fn.contains("_file") -> files++
                 }
             }
-            list.add(EntryInfo(e, time12(hhmmss), mode, chunks, files, voices, videos, keyFor(date, name)))
+            list.add(EntryInfo(e, time12(hhmmss), mode, chunks, files, voices, videos, keyFor(date, name), m.groupValues[3].isNotEmpty()))
         }
         return list.sortedBy { it.time }
     }

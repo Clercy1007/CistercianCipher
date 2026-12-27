@@ -48,6 +48,22 @@ private val JOURNAL_HELP: List<Pair<String, String>> = listOf(
         "stored copies are erased if fingerprints or faces are added or removed, or the phone is reset: keep the saved key card " +
         "image as your backup and the passphrase in mind.",
 
+    "Keys: Passphrase, Key Card, Profiles" to
+        "Secure and Ultimate entries, and their attachments, can be protected by a passphrase, by a key card, or by both. A " +
+        "key card alone means anyone who has the card image can read the entry; a passphrase alone is only as strong as the " +
+        "passphrase. Entries protected this way open on any phone that has the app and the right passphrase and/or key card.\n\n" +
+        "Key manager (Tools, Keys): a key profile saves a key card, a passphrase, or both on this phone behind a fingerprint or " +
+        "face scan. This is only a convenience: it does not change how an entry is encrypted, so keep your key card image and " +
+        "remember your passphrase, which are the real backup. When you encode or decode, the dialog offers your default profile, " +
+        "loaded with a scan the first time you use it. Choose a key picks another profile for this one time, replacing whatever " +
+        "was loaded, and can make it the new default. You can always type a passphrase and load a card image instead.\n\n" +
+        "Device-locked entries (marked THIS PHONE ONLY): when encoding a Secure or Ultimate entry you can lock it to this phone. " +
+        "A key that never leaves the phone's secure hardware is then mixed into the encryption, so the entry opens only on this " +
+        "phone, with its passphrase and a fingerprint or face scan. If the phone is lost, reset or replaced, or its screen lock " +
+        "is removed, the entry cannot be recovered by anyone. Adding a new fingerprint does not destroy it, which means anyone who " +
+        "knows your screen lock PIN could add their finger and pass the scan; the passphrase is still required. Attachments added " +
+        "to such an entry are locked the same way, and an edited copy keeps the setting.",
+
     "Password Vault" to
         "The Vault button on the main page opens a password vault for logins and secure notes. It is one encrypted file in a " +
         "hidden .vault folder inside your journal folder, next to KeyCards, with the previous saved version kept as a backup copy. " +
